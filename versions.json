@@ -32,12 +32,12 @@
   {
     "repo": "OpenGeode-Stochastic",
     "python": "opengeode-stochastic",
-    "version": "2.5.1"
+    "version": "2.6.0"
   },
   {
     "repo": "Geode-Common_private",
     "python": "geode-common",
-    "version": "33.35.0"
+    "version": "33.35.1"
   },
   {
     "repo": "Geode-Conversion_private",
@@ -67,7 +67,7 @@
   {
     "repo": "Geode-Simplex_private",
     "python": "geode-simplex",
-    "version": "11.15.0"
+    "version": "11.16.0"
   },
   {
     "repo": "Geode-Hybrid_private",
@@ -86,7 +86,7 @@
   },
   {
     "repo": "Geode-DHI",
-    "version": "7.18.8"
+    "version": "7.18.9"
   },
   {
     "repo": "Geode-SLB",

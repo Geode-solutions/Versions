@@ -10,6 +10,15 @@ jobs:
     uses: Geode-solutions/Versions/.github/workflows/verify3.yml@master
     secrets: inherit
 
+  # A red schedule: Claude Code fixes it with PRs on next (self-hosted runner)
+  nightly-fix:
+    needs: check-next
+    if: failure()
+    uses: ./.github/workflows/nightly-fix.yml
+    with:
+      ecosystem: web
+    secrets: inherit
+
   merge-master:
     runs-on: ubuntu-24.04
     needs: check-next

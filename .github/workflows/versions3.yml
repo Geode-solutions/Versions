@@ -14,10 +14,15 @@ jobs:
   nightly-fix:
     needs: check-next
     if: failure()
-    uses: ./.github/workflows/nightly-fix.yml
-    with:
-      ecosystem: web
-    secrets: inherit
+    # Runs in the private claude-plugins (self-hosted runner); this dispatch is free (public repository)
+    runs-on: ubuntu-24.04
+    steps:
+      - run: >
+          gh workflow run nightly-fix.yml -R Geode-solutions/claude-plugins
+          -f ecosystem=web -f dry_run=false
+          -f trigger_run=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        env:
+          GH_TOKEN: ${{ secrets.TOKEN }}
 
   merge-master:
     runs-on: ubuntu-24.04

@@ -5,6 +5,12 @@ on:
   schedule:
     - cron: 0 2 * * *
 
+# version2 and version3 both push to Versions master and merge/deploy the ecosystem: one at a time,
+# the later one waits (never cancelled mid-release)
+concurrency:
+  group: ecosystem-version
+  cancel-in-progress: false
+
 jobs:
   check-next:
     uses: Geode-solutions/Versions/.github/workflows/verify3.yml@master
@@ -13,7 +19,8 @@ jobs:
   # A red schedule: Claude Code fixes it with PRs on next (self-hosted runner)
   nightly-fix:
     needs: check-next
-    if: failure()
+    # Only the first attempt: the nightly fix re-runs this run once the schedules are green
+    if: failure() && github.run_attempt == 1
     # Runs in the private claude-plugins (self-hosted runner); this dispatch is free (public repository)
     runs-on: ubuntu-24.04
     steps:

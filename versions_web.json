@@ -10,12 +10,12 @@
   {
     "repo": "OpenGeodeWeb-Microservice",
     "python": "opengeodeweb-microservice",
-    "version": "1.5.0"
+    "version": "1.5.1"
   },
   {
     "repo": "OpenGeodeWeb-Back",
     "python": "opengeodeweb-back",
-    "version": "7.3.0"
+    "version": "7.4.0"
   },
   {
     "repo": "OpenGeodeWeb-Viewer",
@@ -24,7 +24,7 @@
   },
   {
     "repo": "OpenGeodeWeb-Front",
-    "version": "12.3.0"
+    "version": "12.4.0"
   },
   {
     "repo": "Vease-Modeling-Back",
@@ -33,12 +33,12 @@
   },
   {
     "repo": "Vease-Modeling",
-    "version": "1.18.3"
+    "version": "1.18.4"
   },
   {
     "repo": "Vease-Back",
     "python": "vease-back",
-    "version": "1.19.1"
+    "version": "1.20.0"
   },
   {
     "repo": "Vease-Viewer",
@@ -47,7 +47,7 @@
   },
   {
     "repo": "Vease",
-    "version": "3.2.2"
+    "version": "4.0.0"
   },
   {
     "repo": "PEGGHy-Back",
@@ -61,6 +61,6 @@
   },
   {
     "repo": "PEGGHy",
-    "version": "1.14.1"
+    "version": "1.14.2"
   }
 ]

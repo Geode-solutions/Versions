@@ -5,6 +5,7 @@ const RUN_STATUS_INTERVAL = 15;
 const RUN_DISCOVERY_INTERVAL = 3;
 const RUN_DISCOVERY_RETRIES = 60;
 const RUN_INFRA_RETRIES = 2;
+const RUN_STARTUP_RETRIES = 2;
 const DISPATCH_RETRIES = 3;
 const DISPATCH_CHECK_RETRIES = 10;
 
@@ -43,18 +44,16 @@ async function has_new_release(octokit, owner, repo, run_id) {
   return jobs.some((job) => !job.name.endsWith("semantic-release") && job.conclusion !== "skipped");
 }
 
-async function wait_for_run_success(octokit, owner, repo, run_id) {
+// Returns the conclusion of the run, after rerunning infrastructure failures
+async function wait_for_run_conclusion(octokit, owner, repo, run_id) {
   for (let attempt = 0; ; attempt++) {
     const conclusion = await wait_for_run_completed(octokit, owner, repo, run_id);
-    if (conclusion === "success") {
-      return true;
-    }
     if (
       conclusion !== "failure" ||
       attempt >= RUN_INFRA_RETRIES ||
       !(await has_infra_failure(octokit, owner, repo, run_id))
     ) {
-      return false;
+      return conclusion;
     }
     console.log(`Rerun ${repo} ${run_id}: infrastructure failure`);
     await octokit.actions.reRunWorkflowFailedJobs({ owner, repo, run_id });
@@ -159,17 +158,35 @@ async function launch_workflow(octokit, owner, repo, workflow_id, ref) {
   }
 }
 
+// A run ending in startup_failure has no jobs (GitHub could not start the
+// workflow): rerunning its failed jobs does nothing, dispatch a new run instead
+async function run_workflow(octokit, owner, repo, workflow_id, ref) {
+  for (let attempt = 0; ; attempt++) {
+    const run_id = await launch_workflow(octokit, owner, repo, workflow_id, ref);
+    const conclusion = await wait_for_run_conclusion(octokit, owner, repo, run_id);
+    if (conclusion === "success") {
+      return run_id;
+    }
+    if (conclusion !== "startup_failure" || attempt >= RUN_STARTUP_RETRIES) {
+      return 0;
+    }
+    console.log(
+      `Dispatch ${repo}::${workflow_id} again: run ${run_id} failed to start (${attempt + 1}/${RUN_STARTUP_RETRIES})`,
+    );
+    await sleep(RUN_STATUS_INTERVAL);
+  }
+}
+
 export default async function deploy_repository(octokit, owner, repo, ref) {
-  const prepare_id = await launch_workflow(octokit, owner, repo, "prepare_deploy.yml", ref);
-  if (!(await wait_for_run_success(octokit, owner, repo, prepare_id))) {
+  const prepare_id = await run_workflow(octokit, owner, repo, "prepare_deploy.yml", ref);
+  if (prepare_id == 0) {
     throw new Error(`${repo} failed to prepare deploy`);
   }
   if (!(await has_new_release(octokit, owner, repo, prepare_id))) {
     console.log(`Skip ${repo}::deploy.yml: no new release`);
     return;
   }
-  const deploy_id = await launch_workflow(octokit, owner, repo, "deploy.yml", ref);
-  if (!(await wait_for_run_success(octokit, owner, repo, deploy_id))) {
+  if ((await run_workflow(octokit, owner, repo, "deploy.yml", ref)) == 0) {
     throw new Error(`${repo} failed to deploy`);
   }
 }

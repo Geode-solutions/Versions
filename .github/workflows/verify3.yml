@@ -66,10 +66,12 @@ jobs:
                   repo,
                   branch: '${{ inputs.branch }}',
                   workflow_id: '${{ inputs.workflow }}',
-                  status: 'completed',
                   per_page: 20
                 })
+                // No `status: 'completed'` query filter: its index can stay
+                // stale for hours while the unfiltered list is up to date
                 for (const r of wf.data.workflow_runs) {
+                  if (r.status !== 'completed') continue
                   if (!run || new Date(r.created_at) > new Date(run.created_at)) {
                     run = r
                   }

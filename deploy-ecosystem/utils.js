@@ -177,12 +177,37 @@ async function run_workflow(octokit, owner, repo, workflow_id, ref) {
   }
 }
 
+// A Deploy run dispatched by an earlier, since cancelled, ecosystem run may
+// still be uploading the assets of the release: wait for it, or downstream
+// repositories pick up a release with only part of its assets
+async function wait_for_running_deploy(octokit, owner, repo, ref) {
+  const response = await octokit.actions.listWorkflowRuns({
+    owner,
+    repo,
+    workflow_id: "deploy.yml",
+    branch: ref,
+  });
+  // No `status` query filter: its index can stay stale while the unfiltered
+  // list is up to date
+  const runs = response.data.workflow_runs.filter((run) => run.status !== "completed");
+  for (const run of runs) {
+    console.log(`Wait for ${repo}::deploy.yml run ${run.id}: ${run.status}`);
+    if ((await wait_for_run_conclusion(octokit, owner, repo, run.id)) !== "success") {
+      return false;
+    }
+  }
+  return true;
+}
+
 export default async function deploy_repository(octokit, owner, repo, ref) {
   const prepare_id = await run_workflow(octokit, owner, repo, "prepare_deploy.yml", ref);
   if (prepare_id == 0) {
     throw new Error(`${repo} failed to prepare deploy`);
   }
   if (!(await has_new_release(octokit, owner, repo, prepare_id))) {
+    if (!(await wait_for_running_deploy(octokit, owner, repo, ref))) {
+      throw new Error(`${repo} failed to deploy`);
+    }
     console.log(`Skip ${repo}::deploy.yml: no new release`);
     return;
   }

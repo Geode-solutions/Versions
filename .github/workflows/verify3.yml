@@ -1,4 +1,5 @@
 name: Verify
+run-name: Verify (web) - ${{ inputs.branch }} - ${{ inputs.workflow }}
 
 on:
   workflow_call:

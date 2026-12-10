@@ -16,18 +16,63 @@ jobs:
     uses: Geode-solutions/Versions/.github/workflows/verify.yml@master
     secrets: inherit
 
-  # A red schedule: Claude Code fixes it with PRs on next (self-hosted runner)
+  # The self.yml runs (long tests on the self-hosted runner, some repositories only) do not gate the
+  # release: only tell whether one of the last 24h is red, for the nightly fix
+  check-self:
+    runs-on: ubuntu-24.04
+    outputs:
+      red: ${{ steps.check.outputs.red }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/github-script@v8
+        id: check
+        with:
+          github-token: ${{ secrets.TOKEN }}
+          script: |
+            const data = require('./versions.json')
+            const maxAge = 24 * 60 * 60 * 1000
+            let red = false
+            for (const {repo} of data) {
+              let runs
+              try {
+                runs = await github.rest.actions.listWorkflowRuns({
+                  owner: 'Geode-solutions',
+                  repo,
+                  branch: 'master',
+                  workflow_id: 'self.yml',
+                  per_page: 20
+                })
+              } catch (error) {
+                if (error.status === 404) continue
+                throw error
+              }
+              const last = runs.data.workflow_runs
+                .filter((r) => r.status === 'completed')
+                .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))[0]
+              if (!last || Date.now() - new Date(last.created_at) > maxAge) {
+                console.log(repo, 'no self run in the last 24h')
+                red = true
+              } else if (last.conclusion !== 'success') {
+                console.log(repo, 'self run', last.conclusion)
+                red = true
+              }
+            }
+            core.setOutput('red', red ? 'true' : 'false')
+
+  # A red schedule or self run: Claude Code fixes it with PRs on next (self-hosted runner)
   nightly-fix:
-    needs: check-next
+    needs: [check-next, check-self]
     # Only the first attempt: the nightly fix re-runs this run once the schedules are green
-    if: failure() && github.run_attempt == 1
+    if: always() && github.run_attempt == 1 && (needs.check-next.result == 'failure' || needs.check-self.outputs.red == 'true')
     # Runs in the private claude-plugins (self-hosted runner); this dispatch is free (public repository)
     runs-on: ubuntu-24.04
     steps:
+      # trigger_run only when check-next failed: the nightly fix re-runs that run once the schedules
+      # are green, never a run that already released
       - run: >
           gh workflow run nightly-fix.yml -R Geode-solutions/claude-plugins
           -f ecosystem=cpp -f dry_run=false
-          -f trigger_run=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          -f trigger_run=${{ needs.check-next.result == 'failure' && format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) || '' }}
         env:
           GH_TOKEN: ${{ secrets.TOKEN }}
 

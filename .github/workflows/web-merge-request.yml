@@ -126,7 +126,8 @@ jobs:
           retention-days: 1
           compression-level: 0
 
-  # Browser, desktop and extension tests run in Playwright shards (test-js-e2e), the other configs once (test-js)
+  # Browser, desktop and extension tests run in shards (test-js-e2e), one entry per shard,
+  # as many as the repo's config.json "shards" (default 3); the other configs run once (test-js)
   split-js-configs:
     needs: validate-js-PRs
     runs-on: ubuntu-24.04
@@ -137,7 +138,7 @@ jobs:
       - name: Split configs
         id: split
         run: |
-          echo "e2e=$(echo "$CONFIGS" | jq -c '[.[] | select(.config == "browser" or .config == "desktop" or .config == "extension")]')" >> "$GITHUB_OUTPUT"
+          echo "e2e=$(echo "$CONFIGS" | jq -c '[.[] | select(.config == "browser" or .config == "desktop" or .config == "extension") | (.shards // 3) as $total | range(1; $total + 1) as $index | . + {shard: $index, shards: $total}]')" >> "$GITHUB_OUTPUT"
           echo "others=$(echo "$CONFIGS" | jq -c '[.[] | select(.config != "browser" and .config != "desktop" and .config != "extension")]')" >> "$GITHUB_OUTPUT"
         env:
           CONFIGS: ${{ needs.validate-js-PRs.outputs.repo_configs }}
@@ -210,14 +211,13 @@ jobs:
           current: JS ${{ matrix.config.repo }} ${{ matrix.config.config }} ${{ matrix.os }}
 
   test-js-e2e:
-    name: JS ${{ matrix.config.repo }} ${{ matrix.config.config }} ${{ matrix.os }} shard ${{ matrix.shard }}/3
+    name: JS ${{ matrix.config.repo }} ${{ matrix.config.config }} ${{ matrix.os }} shard ${{ matrix.config.shard }}/${{ matrix.config.shards }}
     needs: [split-js-configs, tarballs, pyinstallers, base]
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         config: ${{ fromJSON(needs.split-js-configs.outputs.e2e) }}
         os: [ubuntu-24.04, windows-2022]
-        shard: [1, 2, 3]
       fail-fast: false
     steps:
       - name: Clone repository
@@ -261,8 +261,8 @@ jobs:
           tarballs: ${{ steps.tarballs.outputs.tarballs }}
           pyinstallers: ${{ steps.pyinstallers.outputs.pyinstallers }}
           use_registry: false
-          shard_index: ${{ matrix.shard }}
-          shard_total: 3
+          shard_index: ${{ matrix.config.shard }}
+          shard_total: ${{ matrix.config.shards }}
       - name: Test Desktop
         if: matrix.config.config == 'desktop'
         uses: Geode-solutions/actions/test/desktop@master
@@ -273,8 +273,8 @@ jobs:
           tarballs: ${{ steps.tarballs.outputs.tarballs }}
           pyinstallers: ${{ steps.pyinstallers.outputs.pyinstallers }}
           use_registry: false
-          shard_index: ${{ matrix.shard }}
-          shard_total: 3
+          shard_index: ${{ matrix.config.shard }}
+          shard_total: ${{ matrix.config.shards }}
       - name: Test Extension
         if: matrix.config.config == 'extension'
         uses: Geode-solutions/actions/test/extension@master
@@ -286,8 +286,8 @@ jobs:
           pyinstallers: ${{ steps.pyinstallers.outputs.pyinstallers }}
           use_registry: false
           license: ${{ secrets.GEODE_CI_LICENSE }}
-          shard_index: ${{ matrix.shard }}
-          shard_total: 3
+          shard_index: ${{ matrix.config.shard }}
+          shard_total: ${{ matrix.config.shards }}
       - name: Post to a Slack channel
         if: failure()
         uses: Geode-solutions/actions/slack/merge-request@master
@@ -295,7 +295,7 @@ jobs:
           slack-token: ${{ secrets.SLACK_BOT_TOKEN }}
           branch: ${{ inputs.branch }}
           title: Web merge request
-          current: JS ${{ matrix.config.repo }} ${{ matrix.config.config }} ${{ matrix.os }} shard ${{ matrix.shard }}/3
+          current: JS ${{ matrix.config.repo }} ${{ matrix.config.config }} ${{ matrix.os }} shard ${{ matrix.config.shard }}/${{ matrix.config.shards }}
 
   test-py:
     name: Python ${{ matrix.config.repo }} ${{ matrix.config.config }} ${{ matrix.os }}

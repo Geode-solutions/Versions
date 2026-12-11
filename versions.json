@@ -2,32 +2,32 @@
   {
     "repo": "OpenGeode",
     "python": "opengeode-core",
-    "version": "20.6.0"
+    "version": "20.7.0"
   },
   {
     "repo": "OpenGeode-IO",
     "python": "opengeode-io",
-    "version": "8.5.0"
+    "version": "8.6.0"
   },
   {
     "repo": "OpenGeode-Geosciences",
     "python": "opengeode-geosciences",
-    "version": "10.2.4"
+    "version": "10.3.0"
   },
   {
     "repo": "OpenGeode-GeosciencesIO",
     "python": "opengeode-geosciencesio",
-    "version": "6.2.3"
+    "version": "6.3.0"
   },
   {
     "repo": "OpenGeode-Inspector",
     "python": "opengeode-inspector",
-    "version": "6.21.1"
+    "version": "6.22.0"
   },
   {
     "repo": "OpenGeode-Inspector_Geosciences",
     "python": "opengeode-inspector_geosciences",
-    "version": "1.5.3"
+    "version": "1.6.0"
   },
   {
     "repo": "OpenGeode-Stochastic",
@@ -37,7 +37,7 @@
   {
     "repo": "Geode-Common_private",
     "python": "geode-common",
-    "version": "33.35.5"
+    "version": "33.35.6"
   },
   {
     "repo": "Geode-Conversion_private",
@@ -47,12 +47,12 @@
   {
     "repo": "Geode-Background_private",
     "python": "geode-background",
-    "version": "9.17.9"
+    "version": "9.17.10"
   },
   {
     "repo": "Geode-Explicit_private",
     "python": "geode-explicit",
-    "version": "8.8.0"
+    "version": "8.8.1"
   },
   {
     "repo": "Geode-Explicit_Geosciences_private",
@@ -67,12 +67,12 @@
   {
     "repo": "Geode-Simplex_private",
     "python": "geode-simplex",
-    "version": "11.17.1"
+    "version": "11.18.0"
   },
   {
     "repo": "Geode-Hybrid_private",
     "python": "geode-hybrid",
-    "version": "3.10.3"
+    "version": "3.10.4"
   },
   {
     "repo": "Geode-Hybrid_Geosciences_private",
@@ -82,11 +82,11 @@
   {
     "repo": "Geode-Viewables_private",
     "python": "geode-viewables",
-    "version": "3.9.3"
+    "version": "3.9.4"
   },
   {
     "repo": "Geode-DHI",
-    "version": "7.18.13"
+    "version": "7.18.14"
   },
   {
     "repo": "Geode-SLB",

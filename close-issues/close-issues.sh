@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Closes the issues referenced with a closing keyword ("Fixes #123") in the commits a push brought to master.
+# The PRs target next, not the default branch, so GitHub never closes these issues itself.
+# Usage: close-issues.sh <owner/repo> <before> <after>  (GH_TOKEN set, run inside the repository checkout)
+# DRY_RUN=1 only prints the issues it would close.
+set -euo pipefail
+
+repository=$1
+before=$2
+after=$3
+owner=${repository%%/*}
+comment="Released: the fix reached master${RUN_URL:+ in $RUN_URL}"
+
+# GitHub's closing keywords, then a reference: #N, owner/repo#N or an issue URL
+keyword='(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+'
+name='[A-Za-z0-9_.-]+'
+reference="(${name}/${name})?#[0-9]+|https://github\.com/${name}/${name}/issues/[0-9]+"
+
+issues=$(git log --format=%B "$before..$after" \
+  | grep -oiE "(^|[^[:alnum:]_])${keyword}(${reference})" \
+  | sed -E "s/^[^[:alnum:]]*${keyword}//I" \
+  | sed -E "s#^https://github\.com/(${name}/${name})/issues/#\1\##; s#^\##${repository}\##" \
+  | sort -u || true)
+
+if [ -z "$issues" ]; then
+  echo "No closing keyword in $before..$after"
+  exit 0
+fi
+
+for issue in $issues; do
+  repo=${issue%#*}
+  number=${issue#*#}
+  # Never touch repositories outside the organization
+  if [ "${repo%%/*}" != "$owner" ]; then
+    echo "$issue: outside $owner, skipped"
+    continue
+  fi
+  if ! info=$(gh api "repos/$repo/issues/$number" --jq '"\(.state) \(.pull_request != null)"' 2>/dev/null); then
+    echo "::warning::$issue: not found"
+    continue
+  fi
+  read -r state is_pr <<< "$info"
+  if [ "$is_pr" = "true" ]; then
+    echo "$issue: pull request, skipped"
+    continue
+  fi
+  if [ "$state" = "closed" ]; then
+    echo "$issue: already closed"
+    continue
+  fi
+  if [ "${DRY_RUN:-}" = "1" ]; then
+    echo "$issue: would close"
+    continue
+  fi
+  if gh api -X PATCH "repos/$repo/issues/$number" -f state=closed -f state_reason=completed > /dev/null \
+    && gh api "repos/$repo/issues/$number/comments" -f body="$comment" > /dev/null; then
+    echo "$issue: closed"
+  else
+    echo "::warning::$issue: could not close"
+  fi
+done

@@ -43,7 +43,8 @@ jobs:
           repository: Geode-solutions/${{ matrix.repo }}
           token: ${{ secrets.TOKEN }}
           fetch-depth: 0
-      - run: |
+      - id: merge
+        run: |
           last_master_tag=$(git describe --tags --abbrev=0 --always)
           last_tag=$(git describe --tags $(git rev-list --tags --max-count=1))
           echo $last_master_tag
@@ -51,9 +52,20 @@ jobs:
           if [ "$last_master_tag" != "$last_tag" ]; then
             git config --global user.email "team-core@geode-solutions.com"
             git config --global user.name "Geode-solutions robot"
+            echo "before=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
             git merge origin/next
             git push origin master
+            echo "after=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
           fi
+      # The PRs target next, not the default branch: GitHub never closes the issues they fix
+      - if: steps.merge.outputs.after
+        uses: Geode-solutions/Versions/close-issues@master
+        continue-on-error: true
+        with:
+          repository: Geode-solutions/${{ matrix.repo }}
+          before: ${{ steps.merge.outputs.before }}
+          after: ${{ steps.merge.outputs.after }}
+          token: ${{ secrets.TOKEN }}
 
   deploy-master:
     runs-on: ubuntu-24.04

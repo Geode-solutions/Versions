@@ -1,0 +1,23 @@
+name: "Close released issues"
+description: "Close the issues referenced with a closing keyword in the commits merged into master"
+inputs:
+  repository:
+    description: "Repository (owner/name), checked out in the working directory"
+    required: true
+  before:
+    description: "master commit before the merge"
+    required: true
+  after:
+    description: "master commit after the merge"
+    required: true
+  token:
+    description: "Github token"
+    required: true
+runs:
+  using: "composite"
+  steps:
+    - run: bash "$GITHUB_ACTION_PATH/close-issues.sh" "${{ inputs.repository }}" "${{ inputs.before }}" "${{ inputs.after }}"
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

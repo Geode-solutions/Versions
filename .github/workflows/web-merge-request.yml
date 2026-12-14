@@ -263,6 +263,8 @@ jobs:
           use_registry: false
           shard_index: ${{ matrix.config.shard }}
           shard_total: ${{ matrix.config.shards }}
+          email: ${{ secrets.GEODE_USER_EMAIL }}
+          password: ${{ secrets.GEODE_USER_PASSWORD }}
       - name: Test Desktop
         if: matrix.config.config == 'desktop'
         uses: Geode-solutions/actions/test/desktop@master
@@ -275,6 +277,8 @@ jobs:
           use_registry: false
           shard_index: ${{ matrix.config.shard }}
           shard_total: ${{ matrix.config.shards }}
+          email: ${{ secrets.GEODE_USER_EMAIL }}
+          password: ${{ secrets.GEODE_USER_PASSWORD }}
       - name: Test Extension
         if: matrix.config.config == 'extension'
         uses: Geode-solutions/actions/test/extension@master
@@ -288,6 +292,8 @@ jobs:
           license: ${{ secrets.GEODE_CI_LICENSE }}
           shard_index: ${{ matrix.config.shard }}
           shard_total: ${{ matrix.config.shards }}
+          email: ${{ secrets.GEODE_USER_EMAIL }}
+          password: ${{ secrets.GEODE_USER_PASSWORD }}
       - name: Post to a Slack channel
         if: failure()
         uses: Geode-solutions/actions/slack/merge-request@master

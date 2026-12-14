@@ -22,7 +22,7 @@
   {
     "repo": "OpenGeode-Inspector",
     "python": "opengeode-inspector",
-    "version": "6.22.0"
+    "version": "6.22.1"
   },
   {
     "repo": "OpenGeode-Inspector_Geosciences",
@@ -47,7 +47,7 @@
   {
     "repo": "Geode-Background_private",
     "python": "geode-background",
-    "version": "9.17.10"
+    "version": "9.17.11"
   },
   {
     "repo": "Geode-Explicit_private",
@@ -86,7 +86,7 @@
   },
   {
     "repo": "Geode-DHI",
-    "version": "7.18.14"
+    "version": "7.18.15"
   },
   {
     "repo": "Geode-SLB",

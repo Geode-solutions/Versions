@@ -17,6 +17,9 @@ jobs:
       - uses: actions/github-script@v8
         with:
           github-token: ${{ secrets.TOKEN }}
+          # Retry transient GitHub API failures (5xx, network errors): a single
+          # one would fail the job, skip the deploy and leave a partial merge
+          retries: 5
           script: |
             const repos = "${{ inputs.repos }}"
             const owner = 'Geode-solutions'

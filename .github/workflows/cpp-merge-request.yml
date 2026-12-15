@@ -235,8 +235,10 @@ jobs:
       - uses: actions/github-script@v8
         with:
           github-token: ${{ secrets.TOKEN }}
+          # Retry transient GitHub API failures (5xx, network errors)
+          retries: 5
           script: |
-            github.rest.actions.createWorkflowDispatch({
+            await github.rest.actions.createWorkflowDispatch({
               owner: 'Geode-solutions',
               repo: 'Versions',
               workflow_id: 'deploy.yml',

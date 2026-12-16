@@ -17,7 +17,7 @@ jobs:
     uses: Geode-solutions/Versions/.github/workflows/validate-pr.yml@master
     with:
       branch: ${{ inputs.branch }}
-      repos: "Vease;Vease-Modeling;PEGGHy;OpenGeodeWeb-Front;Cloud-API"
+      repos: "Style;Vease;Vease-Modeling;PEGGHy;OpenGeodeWeb-Front;Cloud-API"
       workflow: js
     secrets: inherit
 

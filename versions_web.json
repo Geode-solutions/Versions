@@ -1,5 +1,10 @@
 [
   {
+    "repo": "Style",
+    "python": "geode-style",
+    "version": "1.0.0"
+  },
+  {
     "repo": "Cloud-API",
     "version": "1.2.0"
   },

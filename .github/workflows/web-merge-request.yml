@@ -83,7 +83,8 @@ jobs:
       - uses: Geode-solutions/actions/get-release@master
         id: repos
         with:
-          repository: ${{ needs.validate-py-PRs.outputs.repos }}
+          # Style is a JS repository that also publishes the geode-style wheel, which the Python repositories need
+          repository: ${{ needs.validate-py-PRs.outputs.repos }};Style
           file: ".whl"
           token: ${{ secrets.TOKEN }}
           branch: ${{ inputs.branch }}

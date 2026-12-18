@@ -115,6 +115,8 @@ jobs:
   deploy-master:
     runs-on: ubuntu-24.04
     needs: merge-master
+    outputs:
+      changes: ${{ steps.commit.outputs.changes_detected }}
     steps:
       - uses: Geode-solutions/Versions/deploy-ecosystem@master
         with:
@@ -203,6 +205,23 @@ jobs:
           slack-message: "The master wheels do not install: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+
+  # New released versions: regenerate the docs site (docs.geode-solutions.com), whose reference
+  # documents the versions of versions.json and versions_web.json
+  docs:
+    runs-on: ubuntu-24.04
+    needs: [deploy-master, check-wheels]
+    if: needs.deploy-master.outputs.changes == 'true'
+    steps:
+      - name: Build the docs
+        env:
+          GH_TOKEN: ${{ secrets.TOKEN }}
+        run: |
+          if ! gh api repos/Geode-solutions/docs/contents/.github/workflows/build.yml?ref=master --silent; then
+            echo "::notice::Geode-solutions/docs has no build workflow on master: nothing to run"
+            exit 0
+          fi
+          gh workflow run build.yml -R Geode-solutions/docs --ref master
 
   merge-next:
     runs-on: ubuntu-24.04

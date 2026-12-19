@@ -115,8 +115,6 @@ jobs:
   deploy-master:
     runs-on: ubuntu-24.04
     needs: merge-master
-    outputs:
-      changes: ${{ steps.commit.outputs.changes_detected }}
     steps:
       - uses: Geode-solutions/Versions/deploy-ecosystem@master
         with:
@@ -203,53 +201,6 @@ jobs:
         with:
           channel-id: C0598GTCLGH
           slack-message: "The master wheels do not install: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-        env:
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-
-  # New released versions: regenerate the docs site (docs.geode-solutions.com), whose reference
-  # documents the versions of versions.json and versions_web.json
-  docs:
-    runs-on: ubuntu-24.04
-    needs: [deploy-master, check-wheels]
-    if: needs.deploy-master.outputs.changes == 'true'
-    timeout-minutes: 90
-    steps:
-      # Starts the docs workflow and waits for it: a failure (the guides no longer build against
-      # the new versions, a reference generator breaks...) is reported on Slack, and the site
-      # keeps its previous deploy
-      - name: Build the docs
-        id: build
-        env:
-          GH_TOKEN: ${{ secrets.TOKEN }}
-        run: |
-          if ! gh api repos/Geode-solutions/docs/contents/.github/workflows/build.yml?ref=master --silent; then
-            echo "::notice::Geode-solutions/docs has no build workflow on master: nothing to run"
-            exit 0
-          fi
-          start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          gh workflow run build.yml -R Geode-solutions/docs --ref master
-          run=""
-          for _ in $(seq 1 30); do
-            run=$(gh run list -R Geode-solutions/docs --workflow build.yml --event workflow_dispatch \
-              --branch master -L 5 --json databaseId,createdAt \
-              --jq "[.[] | select(.createdAt >= \"$start\")] | last | .databaseId // empty")
-            [ -n "$run" ] && break
-            sleep 10
-          done
-          if [ -z "$run" ]; then
-            echo "::error::The docs workflow did not start"
-            exit 1
-          fi
-          url="https://github.com/Geode-solutions/docs/actions/runs/$run"
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "Docs run: $url"
-          gh run watch "$run" -R Geode-solutions/docs --exit-status --interval 60 > /dev/null
-      - name: Post to a Slack channel
-        if: failure()
-        uses: slackapi/slack-github-action@v1
-        with:
-          channel-id: C0598GTCLGH
-          slack-message: "The docs build failed after the release: ${{ steps.build.outputs.url || format('{0}/{1}/actions/runs/{2}', github.server_url, github.repository, github.run_id) }}"
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
 

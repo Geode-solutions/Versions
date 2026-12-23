@@ -121,8 +121,11 @@ jobs:
           version: master
           token: ${{ secrets.TOKEN }}
           workflow: cpp
+      # Not the commit that triggered the run: master may have moved since (the other version
+      # workflow commits to it too) and the push of the new versions would be rejected
       - uses: actions/checkout@v6
         with:
+          ref: master
           fetch-depth: 0
           token: ${{ secrets.TOKEN }}
       - uses: actions/github-script@v8

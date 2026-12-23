@@ -6,7 +6,7 @@
   },
   {
     "repo": "Cloud-API",
-    "version": "1.4.0"
+    "version": "1.4.1"
   },
   {
     "repo": "OpenGeodeWeb-Router",
@@ -20,7 +20,7 @@
   {
     "repo": "OpenGeodeWeb-Back",
     "python": "opengeodeweb-back",
-    "version": "7.7.0"
+    "version": "7.8.0"
   },
   {
     "repo": "OpenGeodeWeb-Viewer",
@@ -29,21 +29,21 @@
   },
   {
     "repo": "OpenGeodeWeb-Front",
-    "version": "12.10.0"
+    "version": "12.11.0"
   },
   {
     "repo": "Vease-Modeling-Back",
     "python": "vease-modeling-back",
-    "version": "1.14.0"
+    "version": "1.14.1"
   },
   {
     "repo": "Vease-Modeling",
-    "version": "1.21.0"
+    "version": "1.21.1"
   },
   {
     "repo": "Vease-Back",
     "python": "vease-back",
-    "version": "1.22.0"
+    "version": "1.22.1"
   },
   {
     "repo": "Vease-Viewer",
@@ -52,12 +52,12 @@
   },
   {
     "repo": "Vease",
-    "version": "4.6.0"
+    "version": "4.7.0"
   },
   {
     "repo": "PEGGHy-Back",
     "python": "pegghy-back",
-    "version": "1.5.0"
+    "version": "1.5.1"
   },
   {
     "repo": "PEGGHy-Viewer",
@@ -66,6 +66,6 @@
   },
   {
     "repo": "PEGGHy",
-    "version": "1.17.0"
+    "version": "1.17.1"
   }
 ]

@@ -26,13 +26,13 @@ export default async function cpp_deploy(octokit, ref) {
   const g_viewables = Promise.all([og_geosciencesio, g_common]).then(() => {
     return deploy_repository(octokit, "Geode-solutions", "Geode-Viewables_private", ref);
   });
-  const g_conversion = g_common.then(() => {
+  const g_conversion = Promise.all([og_inspector, g_common]).then(() => {
     return deploy_repository(octokit, "Geode-solutions", "Geode-Conversion_private", ref);
   });
-  const g_background = g_common.then(() => {
+  const g_background = Promise.all([og_inspector, g_common]).then(() => {
     return deploy_repository(octokit, "Geode-solutions", "Geode-Background_private", ref);
   });
-  const g_simplex = Promise.all([og_io, og_inspector, g_background]).then(() => {
+  const g_simplex = Promise.all([og_io, og_inspector, g_conversion, g_background]).then(() => {
     return deploy_repository(octokit, "Geode-solutions", "Geode-Simplex_private", ref);
   });
   const g_hybrid = g_simplex.then(() => {
@@ -55,7 +55,12 @@ export default async function cpp_deploy(octokit, ref) {
   const g_implicit = Promise.all([g_explicit, g_simplex]).then(() => {
     return deploy_repository(octokit, "Geode-solutions", "Geode-Implicit_private", ref);
   });
-  const g_feflow = Promise.all([g_explicit, g_implicit, g_simplex]).then(() => {
+  const g_feflow = Promise.all([
+    g_explicit,
+    g_implicit,
+    g_simplex,
+    g_hybrid_geosciences,
+  ]).then(() => {
     return deploy_repository(octokit, "Geode-solutions", "Geode-DHI", ref);
   });
   const g_slb = Promise.all([g_explicit, g_simplex]).then(() => {

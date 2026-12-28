@@ -2,7 +2,7 @@
   {
     "repo": "OpenGeode",
     "python": "opengeode-core",
-    "version": "20.10.1"
+    "version": "20.10.2"
   },
   {
     "repo": "OpenGeode-IO",
@@ -22,7 +22,7 @@
   {
     "repo": "OpenGeode-Inspector",
     "python": "opengeode-inspector",
-    "version": "6.24.2"
+    "version": "6.24.3"
   },
   {
     "repo": "OpenGeode-Inspector_Geosciences",
@@ -42,7 +42,7 @@
   {
     "repo": "Geode-Conversion_private",
     "python": "geode-conversion",
-    "version": "6.13.1"
+    "version": "6.13.2"
   },
   {
     "repo": "Geode-Background_private",

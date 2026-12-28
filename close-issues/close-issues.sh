@@ -3,7 +3,8 @@
 # or in the descriptions of the pull requests these commits merged.
 # The PRs target next, not the default branch, so GitHub never closes these issues itself.
 # Usage: close-issues.sh <owner/repo> <before> <after>  (GH_TOKEN set, run inside the repository checkout)
-# DRY_RUN=1 only prints the issues it would close.
+# LABEL=<label> adds this label to the open issues instead of closing them (label-issues action).
+# DRY_RUN=1 only prints the issues it would close or label.
 set -euo pipefail
 
 repository=$1
@@ -69,7 +70,15 @@ for issue in $issues; do
     continue
   fi
   if [ "${DRY_RUN:-}" = "1" ]; then
-    echo "$issue: would close"
+    if [ -n "${LABEL:-}" ]; then echo "$issue: would label \"$LABEL\""; else echo "$issue: would close"; fi
+    continue
+  fi
+  if [ -n "${LABEL:-}" ]; then
+    if gh api "repos/$repo/issues/$number/labels" -f "labels[]=$LABEL" > /dev/null; then
+      echo "$issue: labelled \"$LABEL\""
+    else
+      echo "::warning::$issue: could not label"
+    fi
     continue
   fi
   if gh api -X PATCH "repos/$repo/issues/$number" -f state=closed -f state_reason=completed > /dev/null \

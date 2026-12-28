@@ -50,6 +50,7 @@ jobs:
     name: Linux ${{ matrix.repo }}
     needs: [validate-PRs, linux]
     runs-on: ubuntu-24.04
+    timeout-minutes: 25
     container: ghcr.io/geode-solutions/ubuntu:master
     strategy:
       matrix:
@@ -131,6 +132,7 @@ jobs:
     name: Windows ${{ matrix.repo }}
     needs: [validate-PRs, windows]
     runs-on: windows-2022
+    timeout-minutes: 25
     strategy:
       matrix:
         repo: ${{ fromJSON(needs.validate-PRs.outputs.repos_array) }}

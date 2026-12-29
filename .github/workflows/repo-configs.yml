@@ -1,0 +1,97 @@
+name: Repository configs
+
+# Test configs of the web repositories, read on the branch once it is up to date
+
+on:
+  workflow_call:
+    inputs:
+      branch:
+        type: string
+        required: true
+      repos:
+        type: string
+        required: true
+      workflow:
+        description: "js or py"
+        type: string
+        required: true
+    outputs:
+      repos:
+        value: ${{ inputs.repos }}
+      repo_configs:
+        value: ${{ jobs.concat-configs.outputs.repo_configs }}
+
+jobs:
+  repos:
+    runs-on: ubuntu-24.04
+    outputs:
+      repos_array: ${{ steps.split.outputs.repos_array }}
+    steps:
+      - id: split
+        run: echo "repos_array=$(jq -cn --arg repos "$REPOS" '$repos | split(";")')" >> "$GITHUB_OUTPUT"
+        env:
+          REPOS: ${{ inputs.repos }}
+
+  get-py-configs:
+    if: ${{ inputs.workflow == 'py' }}
+    needs: repos
+    strategy:
+      matrix:
+        repo: ${{ fromJSON(needs.repos.outputs.repos_array) }}
+    uses: Geode-solutions/actions/.github/workflows/py-config.yml@master
+    with:
+      repo: "Geode-solutions/${{ matrix.repo }}"
+      branch: ${{ inputs.branch }}
+    secrets: inherit
+
+  get-js-configs:
+    if: ${{ inputs.workflow == 'js' }}
+    needs: repos
+    strategy:
+      matrix:
+        repo: ${{ fromJSON(needs.repos.outputs.repos_array) }}
+    uses: Geode-solutions/actions/.github/workflows/js-config.yml@master
+    with:
+      repo: "Geode-solutions/${{ matrix.repo }}"
+      branch: ${{ inputs.branch }}
+    secrets: inherit
+
+  concat-configs:
+    needs: [get-py-configs, get-js-configs]
+    if: |
+      always() &&
+      (needs.get-py-configs.result == 'success' || needs.get-py-configs.result == 'skipped') && 
+      (needs.get-js-configs.result == 'success' || needs.get-js-configs.result == 'skipped')
+    runs-on: ubuntu-24.04
+    outputs:
+      repo_configs: ${{ steps.result.outputs.repo_configs }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "*${{ inputs.workflow }}-config"
+      - name: Save data to file
+        uses: actions/github-script@v8
+        id: result
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const folders = fs.readdirSync('.');
+            const fullConfig = [];
+            for (const folder of folders) {
+              const file = fs.readdirSync(folder)[0];
+              console.log(file);
+              const repo = file.split('-${{ inputs.workflow}}')[0];
+              const data = JSON.parse(fs.readFileSync(path.join(folder, file), 'utf-8'));
+              console.log(data);
+              const microservices = data['microservices']
+              const shards = data['shards']
+              for(const config in data) {
+                console.log(config, data[config]);
+                if( data[config] === true ) {
+                  fullConfig.push( { repo, config, microservices, shards } );
+                }
+              }
+            }
+            console.log(fullConfig);
+            core.setOutput("repo_configs", JSON.stringify(fullConfig))

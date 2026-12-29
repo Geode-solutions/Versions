@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   check-next:
-    uses: Geode-solutions/Versions/.github/workflows/verify.yml@master
+    uses: $/.github/workflows/verify.yml
     secrets: inherit
 
   # The self.yml runs (long tests on the self-hosted runner, some repositories only) do not gate the
@@ -104,7 +104,7 @@ jobs:
           fi
       # The PRs target next, not the default branch: GitHub never closes the issues they fix
       - if: steps.merge.outputs.after
-        uses: Geode-solutions/Versions/close-issues@master
+        uses: $/close-issues
         continue-on-error: true
         with:
           repository: Geode-solutions/${{ matrix.repo }}
@@ -116,7 +116,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: merge-master
     steps:
-      - uses: Geode-solutions/Versions/deploy-ecosystem@master
+      - uses: $/deploy-ecosystem
         with:
           version: master
           token: ${{ secrets.TOKEN }}

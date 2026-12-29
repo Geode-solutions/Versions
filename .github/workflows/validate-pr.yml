@@ -1,5 +1,8 @@
 name: Validate pull requests
 
+# First step of a merge request, once its turn comes in the queue: checks every PR of the branch,
+# merges next into the outdated ones and waits for their PR tests
+
 on:
   workflow_call:
     inputs:
@@ -10,213 +13,71 @@ on:
         type: string
         required: true
       workflow:
+        description: "cpp or web"
         type: string
         required: true
+      force:
+        description: "Go on although the last deploy failed"
+        type: boolean
+        default: false
     outputs:
-      base:
-        value: ${{ jobs.validate-PRs.outputs.base }}
       repos_array:
         value: ${{ jobs.validate-PRs.outputs.repos_array }}
       repos:
         value: ${{ jobs.validate-PRs.outputs.repos }}
-      repo_configs:
-        value: ${{ jobs.concat-configs.outputs.repo_configs }}
+      prs:
+        description: "JSON list of the PRs to merge: repo, number, sha"
+        value: ${{ jobs.validate-PRs.outputs.prs }}
 
 jobs:
   validate-PRs:
     runs-on: ubuntu-24.04
+    # Updating several dependent repositories runs their PR tests one after the other
+    timeout-minutes: 240
     outputs:
-      base: ${{ steps.check.outputs.base }}
       repos: ${{ steps.check.outputs.repos }}
       repos_array: ${{ steps.check.outputs.repos_array }}
+      prs: ${{ steps.check.outputs.prs }}
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/github-script@v8
         id: check
+        env:
+          BRANCH: ${{ inputs.branch }}
+          REPOS: ${{ inputs.repos }}
+          WORKFLOW: ${{ inputs.workflow }}
+          FORCE: ${{ inputs.force }}
         with:
           github-token: ${{ secrets.TOKEN }}
-          result-encoding: string
           # Retry transient GitHub API failures (5xx, network errors)
           retries: 3
           script: |
-            const repos ="${{ inputs.repos }}"
-            const branch = "${{ inputs.branch }}"
-            const owner = 'Geode-solutions'
-            const array_repos = repos.split(';')
-            // GitHub sometimes transiently answers this query with an empty list
-            const list_pr_runs = async (repo, head_sha) => {
-              for (let attempt = 1; ; attempt++) {
-                const runs = await github.rest.actions.listWorkflowRunsForRepo({
-                  owner,
-                  repo,
-                  head_sha,
-                  event: 'pull_request',
-                  per_page: 100
-                })
-                if (runs.data.workflow_runs.length || attempt >= 5) {
-                  return runs
-                }
-                console.log(`No PR run found for ${repo}, retrying... (${attempt}/5)`)
-                await new Promise(resolve => setTimeout(resolve, 2000 * attempt))
-              }
-            }
-            // Repositories are checked concurrently, then reported in order
-            const validations = await Promise.all(array_repos.map(async (repo) => {
-              const messages = []
-              const prs = await github.rest.pulls.list({
-                owner,
-                repo,
-                state: 'open',
-                head: `${owner}:${branch}`
+            const { BRANCH, REPOS, WORKFLOW, FORCE } = process.env
+            const { prepare } = await import(`${process.env.GITHUB_WORKSPACE}/merge-request/prepare.js`)
+            const repos = REPOS.split(';')
+            core.setOutput('repos', REPOS)
+            core.setOutput('repos_array', JSON.stringify(repos))
+            try {
+              const prs = await prepare({
+                github,
+                branch: BRANCH,
+                workflow: WORKFLOW,
+                repos,
+                force: FORCE === 'true'
               })
-              const branch_pr = prs.data.find(pr => pr.head.ref == branch)
-              if (!branch_pr) {
-                return { repo, messages }
-              }
-              const pull_number = branch_pr.number
-              const [runs, pr, reviews] = await Promise.all([
-                list_pr_runs(repo, branch_pr.head.sha),
-                github.rest.pulls.get({
-                  owner,
-                  repo,
-                  pull_number
-                }),
-                github.paginate(github.rest.pulls.listReviews, {
-                  owner,
-                  repo,
-                  pull_number,
-                  per_page: 100
-                })
-              ])
-              // Everything must be green: the latest pull_request run of every workflow on the PR head commit
-              const latest_runs = new Map()
-              for (const run of runs.data.workflow_runs) {
-                const previous = latest_runs.get(run.workflow_id)
-                if (!previous || run.created_at > previous.created_at) {
-                  latest_runs.set(run.workflow_id, run)
-                }
-              }
-              const workflow_runs = [...latest_runs.values()]
-              if (!workflow_runs.length) {
-                messages.push('PR checks not started for ' + repo)
-              }
-              for (const run of workflow_runs) {
-                if (run.status != 'completed') {
-                  messages.push(`PR check "${run.name}" not completed for ${repo}`)
-                } else if (!['success', 'skipped', 'neutral'].includes(run.conclusion)) {
-                  messages.push(`PR check "${run.name}" ${run.conclusion} for ${repo}`)
-                }
-              }
-              if (!pr.data.mergeable) {
-                messages.push('PR is not mergeable for ' + repo)
-              }
-              let changes_requested = []
-              let approved = false
-              for (const review of reviews) {
-                if (review.state == 'APPROVED') {
-                  approved = true
-                  changes_requested = changes_requested.filter(r => r != review.user.login)
-                }
-                else if (review.state == 'CHANGES_REQUESTED') {
-                  changes_requested.push(review.user.login)
-                }
-              }
-              if (changes_requested.length) {
-                console.log(repo, changes_requested)
-                messages.push('PR request changes for ' + repo)
-              }
-              if (!approved) {
-                messages.push('PR not approved for ' + repo)
-              }
-              return { repo, base: branch_pr.base.ref, pull_number, workflow_runs, messages }
-            }))
-            let result = ""
-            for (const validation of validations) {
-              if (validation.pull_number === undefined) {
-                console.log(`${validation.repo}: no open PR`)
-                continue
-              }
-              const run_states = validation.workflow_runs.map(run => `${run.name}: ${run.conclusion ?? run.status}`)
-              console.log(`${validation.repo}: PR #${validation.pull_number} into ${validation.base}, ${run_states.join(', ')}`)
-              core.setOutput("base", validation.base)
-              for (const message of validation.messages) {
-                core.setFailed(message)
-                result += message + '\n'
-              }
+              core.setOutput('prs', JSON.stringify(prs))
+            } catch (error) {
+              core.setOutput('message', error.message)
+              core.setFailed(error.message)
             }
-            core.setOutput("repos", repos)
-            core.setOutput("repos_array", JSON.stringify(array_repos))
-            return result
       - name: Post to a Slack channel
-        if: failure()
-        id: slack
+        # A job stopped by its time limit is cancelled, not failed
+        if: failure() || cancelled()
         uses: slackapi/slack-github-action@v1
         with:
           channel-id: C0598GTCLGH
-          slack-message: "${{ inputs.branch }}: PR validation failed\n${{ steps.check.outputs.result }}\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          slack-message: ":x: ${{ inputs.branch }}: PR validation failed, nothing merged\n${{ steps.check.outputs.message || 'cancelled or time limit reached' }}\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-
-  get-py-configs:
-    if: ${{ inputs.workflow == 'py' }}
-    needs: validate-PRs
-    strategy:
-      matrix:
-        repo: ${{ fromJSON(needs.validate-PRs.outputs.repos_array) }}
-    uses: Geode-solutions/actions/.github/workflows/py-config.yml@master
-    with:
-      repo: "Geode-solutions/${{ matrix.repo }}"
-      branch: ${{ inputs.branch }}
-    secrets: inherit
-
-  get-js-configs:
-    if: ${{ inputs.workflow == 'js' }}
-    needs: validate-PRs
-    strategy:
-      matrix:
-        repo: ${{ fromJSON(needs.validate-PRs.outputs.repos_array) }}
-    uses: Geode-solutions/actions/.github/workflows/js-config.yml@master
-    with:
-      repo: "Geode-solutions/${{ matrix.repo }}"
-      branch: ${{ inputs.branch }}
-    secrets: inherit
-
-  concat-configs:
-    needs: [validate-PRs, get-py-configs, get-js-configs]
-    if: |
-      always() &&
-      (inputs.workflow == 'py' || inputs.workflow == 'js') && 
-      (needs.get-py-configs.result == 'success' || needs.get-py-configs.result == 'skipped') && 
-      (needs.get-js-configs.result == 'success' || needs.get-js-configs.result == 'skipped')
-    runs-on: ubuntu-24.04
-    outputs:
-      repo_configs: ${{ steps.result.outputs.repo_configs }}
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: "*${{ inputs.workflow }}-config"
-      - name: Save data to file
-        uses: actions/github-script@v8
-        id: result
-        with:
-          script: |
-            const fs = require('fs');
-            const path = require('path');
-            const folders = fs.readdirSync('.');
-            const fullConfig = [];
-            for (const folder of folders) {
-              const file = fs.readdirSync(folder)[0];
-              console.log(file);
-              const repo = file.split('-${{ inputs.workflow}}')[0];
-              const data = JSON.parse(fs.readFileSync(path.join(folder, file), 'utf-8'));
-              console.log(data);
-              const microservices = data['microservices']
-              const shards = data['shards']
-              for(const config in data) {
-                console.log(config, data[config]);
-                if( data[config] === true ) {
-                  fullConfig.push( { repo, config, microservices, shards } );
-                }
-              }
-            }
-            console.log(fullConfig);
-            core.setOutput("repo_configs", JSON.stringify(fullConfig))

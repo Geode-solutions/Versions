@@ -5,20 +5,24 @@ const RUN_STATUS_INTERVAL = 15;
 const RUN_DISCOVERY_INTERVAL = 3;
 const RUN_DISCOVERY_RETRIES = 60;
 const RUN_INFRA_RETRIES = 2;
+const RUN_FAILURE_RETRIES = 1;
 const RUN_STARTUP_RETRIES = 2;
 const DISPATCH_RETRIES = 3;
 const DISPATCH_CHECK_RETRIES = 10;
 
-// A job failing in "Set up job" (or before any step) is a GitHub infrastructure
-// error, e.g. a transient codeload failure while downloading an action
-async function has_infra_failure(octokit, owner, repo, run_id) {
-  const jobs = await octokit.paginate(octokit.actions.listJobsForWorkflowRun, {
+const list_jobs = (octokit, owner, repo, run_id) =>
+  octokit.paginate(octokit.actions.listJobsForWorkflowRun, {
     owner,
     repo,
     run_id,
     filter: "latest",
     per_page: 100,
   });
+
+// A job failing in "Set up job" (or before any step) is a GitHub infrastructure
+// error, e.g. a transient codeload failure while downloading an action
+async function has_infra_failure(octokit, owner, repo, run_id) {
+  const jobs = await list_jobs(octokit, owner, repo, run_id);
   const failed_jobs = jobs.filter((job) => job.conclusion === "failure");
   return (
     failed_jobs.length != 0 &&
@@ -31,33 +35,49 @@ async function has_infra_failure(octokit, owner, repo, run_id) {
   );
 }
 
+// Most deploy failures are transient (registry upload, dependency download): worth one rerun.
+// Not semantic-release: once its tag is pushed, a rerun finds no new release, skips every other
+// job and succeeds without deploying anything
+async function has_retriable_failure(octokit, owner, repo, run_id) {
+  const jobs = await list_jobs(octokit, owner, repo, run_id);
+  const failed_jobs = jobs.filter((job) => job.conclusion === "failure");
+  return (
+    failed_jobs.length != 0 && !failed_jobs.some((job) => job.name.endsWith("semantic-release"))
+  );
+}
+
 // Prepare deploy only goes past its semantic-release dry run when a new release
 // is due: when all other jobs were skipped, Deploy would not release either
 async function has_new_release(octokit, owner, repo, run_id) {
-  const jobs = await octokit.paginate(octokit.actions.listJobsForWorkflowRun, {
-    owner,
-    repo,
-    run_id,
-    filter: "latest",
-    per_page: 100,
-  });
+  const jobs = await list_jobs(octokit, owner, repo, run_id);
   return jobs.some((job) => !job.name.endsWith("semantic-release") && job.conclusion !== "skipped");
 }
 
-// Returns the conclusion of the run, after rerunning infrastructure failures
-async function wait_for_run_conclusion(octokit, owner, repo, run_id) {
+// Returns the conclusion of the run, after rerunning the failures that may be transient
+export async function wait_for_run_conclusion(
+  octokit,
+  owner,
+  repo,
+  run_id,
+  delay = RUN_STATUS_INTERVAL,
+) {
   for (let attempt = 0; ; attempt++) {
     const conclusion = await wait_for_run_completed(octokit, owner, repo, run_id);
-    if (
-      conclusion !== "failure" ||
-      attempt >= RUN_INFRA_RETRIES ||
-      !(await has_infra_failure(octokit, owner, repo, run_id))
-    ) {
+    if (conclusion !== "failure" || attempt >= RUN_INFRA_RETRIES) {
       return conclusion;
     }
-    console.log(`Rerun ${repo} ${run_id}: infrastructure failure`);
+    if (await has_infra_failure(octokit, owner, repo, run_id)) {
+      console.log(`Rerun ${repo} ${run_id}: infrastructure failure`);
+    } else if (
+      attempt < RUN_FAILURE_RETRIES &&
+      (await has_retriable_failure(octokit, owner, repo, run_id))
+    ) {
+      console.log(`Rerun ${repo} ${run_id}: maybe a transient failure`);
+    } else {
+      return conclusion;
+    }
     await octokit.actions.reRunWorkflowFailedJobs({ owner, repo, run_id });
-    await sleep(RUN_STATUS_INTERVAL);
+    await sleep(delay);
   }
 }
 
@@ -177,13 +197,46 @@ async function run_workflow(octokit, owner, repo, workflow_id, ref) {
   }
 }
 
+// The tag of a release is pushed before its packages: when its deploy fails, the next dry run finds
+// no new release although the packages are missing. Finishes that deploy instead of skipping it
+export async function finish_last_deploy(octokit, owner, repo, ref, delay = RUN_STATUS_INTERVAL) {
+  const { data } = await octokit.actions.listWorkflowRuns({
+    owner,
+    repo,
+    workflow_id: "deploy.yml",
+    branch: ref,
+    per_page: 1,
+  });
+  const [run] = data.workflow_runs;
+  if (!run || run.conclusion === "success") {
+    console.log(`Skip ${repo}::deploy.yml: no new release`);
+    return;
+  }
+  if (run.status === "completed") {
+    const jobs = await list_jobs(octokit, owner, repo, run.id);
+    const release = jobs.find((job) => job.name.endsWith("semantic-release"));
+    if (release?.conclusion !== "success") {
+      // Rerunning it would find no new release and succeed without deploying anything
+      throw new Error(
+        `${repo} is released but not deployed, dispatch its manual_release.yml on ${ref}: ${run.html_url}`,
+      );
+    }
+    console.log(`Rerun ${repo} ${run.id}: its last release is not fully deployed`);
+    await octokit.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id });
+    await sleep(delay);
+  }
+  if ((await wait_for_run_conclusion(octokit, owner, repo, run.id, delay)) !== "success") {
+    throw new Error(`${repo} failed to deploy`);
+  }
+}
+
 export default async function deploy_repository(octokit, owner, repo, ref) {
   const prepare_id = await run_workflow(octokit, owner, repo, "prepare_deploy.yml", ref);
   if (prepare_id == 0) {
     throw new Error(`${repo} failed to prepare deploy`);
   }
   if (!(await has_new_release(octokit, owner, repo, prepare_id))) {
-    console.log(`Skip ${repo}::deploy.yml: no new release`);
+    await finish_last_deploy(octokit, owner, repo, ref);
     return;
   }
   if ((await run_workflow(octokit, owner, repo, "deploy.yml", ref)) == 0) {

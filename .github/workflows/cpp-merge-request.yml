@@ -7,18 +7,25 @@ on:
       branch:
         type: string
         required: true
+      force:
+        description: "Merge although the last deploy failed, e.g. to merge its fix"
+        type: boolean
+        default: false
 
+# One merge request at a time: the next one starts once this one is merged and deployed.
+# Same group as deploy.yml. Every workflow of the group needs queue: max, otherwise a new run cancels the waiting ones
 concurrency:
-  group: ${{ inputs.branch }}
-  cancel-in-progress: true
+  group: next-cpp
+  queue: max
 
 jobs:
   validate-PRs:
-    uses: Geode-solutions/Versions/.github/workflows/validate-pr.yml@master
+    uses: $/.github/workflows/validate-pr.yml
     with:
       branch: ${{ inputs.branch }}
       repos: "OpenGeode;OpenGeode-IO;OpenGeode-Geosciences;OpenGeode-GeosciencesIO;OpenGeode-Inspector;OpenGeode-Inspector_Geosciences;OpenGeode-Stochastic;Geode-Common_private;Geode-Conversion_private;Geode-Background_private;Geode-Simplex_private;Geode-Hybrid_private;Geode-Hybrid_Geosciences_private;Geode-Viewables_private;Geode-Explicit_private;Geode-Explicit_Geosciences_private;Geode-Implicit_private;Geode-DHI;Geode-SLB;Geode-Fracsima"
       workflow: cpp
+      force: ${{ inputs.force }}
     secrets: inherit
 
   # Private packages never go through artifacts: anyone signed in can download them from a public repository.
@@ -43,7 +50,7 @@ jobs:
           file: "-ubuntu-private.tar.gz"
           token: ${{ steps.token.outputs.token }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.validate-PRs.outputs.base }}
+          base: next
           download: "false"
 
   linux-test:
@@ -77,7 +84,7 @@ jobs:
           repo: Geode-solutions/${{ matrix.repo }}
           token: ${{ steps.token.outputs.token }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.validate-PRs.outputs.base }}
+          base: next
           path: ${{ matrix.repo }}
       - name: Libraries
         id: libraries
@@ -125,7 +132,7 @@ jobs:
           file: "-win64-private.zip"
           token: ${{ steps.token.outputs.token }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.validate-PRs.outputs.base }}
+          base: next
           download: "false"
 
   windows-test:
@@ -162,7 +169,7 @@ jobs:
               repo: Geode-solutions/${{ matrix.repo }}
               token: ${{ steps.token.outputs.token }}
               branch: ${{ inputs.branch }}
-              base: ${{ needs.validate-PRs.outputs.base }}
+              base: next
               path: ${{ matrix.repo }}
       - name: Libraries
         id: libraries
@@ -210,7 +217,7 @@ jobs:
 
   # Rebuilds the Slack message from the final run state: concurrent failing jobs may have overwritten each other
   slack:
-    needs: [linux-test, windows-test]
+    needs: [linux, linux-test, windows, windows-test]
     if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-24.04
     steps:
@@ -221,44 +228,48 @@ jobs:
           title: C++ merge request
           final: "true"
       # A job stopped by its time limit is cancelled, not failed: its own Slack step does not run
-      - if: contains(needs.*.result, 'cancelled')
+      - if: contains(needs.*.result, 'cancelled') || needs.linux.result == 'failure' || needs.windows.result == 'failure'
         uses: slackapi/slack-github-action@v1
         with:
           channel-id: C0598GTCLGH
-          slack-message: ":x: ${{ inputs.branch }}: C++ merge request stopped, nothing merged: a test job was cancelled or reached its time limit\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          slack-message: ":x: ${{ inputs.branch }}: C++ merge request stopped, nothing merged: a job was cancelled, reached its time limit or could not get the releases\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
 
   merge-PRs:
     needs: [validate-PRs, linux-test, windows-test]
-    uses: Geode-solutions/Versions/.github/workflows/merge-pr.yml@master
+    uses: $/.github/workflows/merge-pr.yml
     with:
       branch: ${{ inputs.branch }}
       repos: ${{ needs.validate-PRs.outputs.repos }}
+      prs: ${{ needs.validate-PRs.outputs.prs }}
     secrets: inherit
 
+  # In this run, not dispatched: deploy.yml would wait for the queue that this run holds
   deploy:
     runs-on: ubuntu-24.04
-    needs: [merge-PRs, validate-PRs]
+    needs: [validate-PRs, merge-PRs]
+    timeout-minutes: 180
     steps:
-      - uses: actions/github-script@v8
+      - uses: $/deploy-ecosystem
         with:
-          github-token: ${{ secrets.TOKEN }}
-          # Retry transient GitHub API failures (5xx, network errors)
-          retries: 5
-          script: |
-            await github.rest.actions.createWorkflowDispatch({
-              owner: 'Geode-solutions',
-              repo: 'Versions',
-              workflow_id: 'deploy.yml',
-              ref: 'master',
-              inputs: { branch: '${{ needs.validate-PRs.outputs.base }}', workflow: 'cpp' }
-            })
+          version: next
+          token: ${{ secrets.TOKEN }}
+          workflow: cpp
       - name: Post to a Slack channel
-        id: slack
+        # A Slack error must not count as a failed deploy, which stops the queue
+        continue-on-error: true
         uses: slackapi/slack-github-action@v1
         with:
           channel-id: C0598GTCLGH
-          slack-message: "Merge request for ${{ inputs.branch }} complete :tada:"
+          slack-message: "Merge request for ${{ inputs.branch }} merged and deployed :tada:"
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+      - name: Post the failure to a Slack channel
+        if: failure() || cancelled()
+        uses: slackapi/slack-github-action@v1
+        with:
+          channel-id: C0598GTCLGH
+          slack-message: ":x: ${{ inputs.branch }}: C++ merge request merged but NOT deployed: rerun the failed job. Until a deploy succeeds, the waiting merge requests are refused and have to be dispatched again\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

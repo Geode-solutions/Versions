@@ -2,7 +2,7 @@
   {
     "repo": "OpenGeode",
     "python": "opengeode-core",
-    "version": "20.10.2"
+    "version": "20.10.3"
   },
   {
     "repo": "OpenGeode-IO",
@@ -12,22 +12,22 @@
   {
     "repo": "OpenGeode-Geosciences",
     "python": "opengeode-geosciences",
-    "version": "10.7.0"
+    "version": "10.8.0"
   },
   {
     "repo": "OpenGeode-GeosciencesIO",
     "python": "opengeode-geosciencesio",
-    "version": "6.8.0"
+    "version": "6.9.0"
   },
   {
     "repo": "OpenGeode-Inspector",
     "python": "opengeode-inspector",
-    "version": "6.24.3"
+    "version": "6.25.0"
   },
   {
     "repo": "OpenGeode-Inspector_Geosciences",
     "python": "opengeode-inspector_geosciences",
-    "version": "1.7.0"
+    "version": "1.8.0"
   },
   {
     "repo": "OpenGeode-Stochastic",
@@ -37,37 +37,37 @@
   {
     "repo": "Geode-Common_private",
     "python": "geode-common",
-    "version": "33.40.1"
+    "version": "33.41.0"
   },
   {
     "repo": "Geode-Conversion_private",
     "python": "geode-conversion",
-    "version": "6.13.2"
+    "version": "6.13.3"
   },
   {
     "repo": "Geode-Background_private",
     "python": "geode-background",
-    "version": "9.20.1"
+    "version": "9.21.0"
   },
   {
     "repo": "Geode-Explicit_private",
     "python": "geode-explicit",
-    "version": "8.10.1"
+    "version": "8.11.0"
   },
   {
     "repo": "Geode-Explicit_Geosciences_private",
     "python": "geode-explicit_geosciences",
-    "version": "1.7.0"
+    "version": "1.7.1"
   },
   {
     "repo": "Geode-Implicit_private",
     "python": "geode-implicit",
-    "version": "5.11.2"
+    "version": "5.11.3"
   },
   {
     "repo": "Geode-Simplex_private",
     "python": "geode-simplex",
-    "version": "11.23.1"
+    "version": "11.23.2"
   },
   {
     "repo": "Geode-Hybrid_private",
@@ -77,16 +77,16 @@
   {
     "repo": "Geode-Hybrid_Geosciences_private",
     "python": "geode-hybrid_geosciences",
-    "version": "1.25.1"
+    "version": "1.25.2"
   },
   {
     "repo": "Geode-Viewables_private",
     "python": "geode-viewables",
-    "version": "3.12.0"
+    "version": "3.12.1"
   },
   {
     "repo": "Geode-DHI",
-    "version": "7.21.1"
+    "version": "7.21.2"
   },
   {
     "repo": "Geode-SLB",

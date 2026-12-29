@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   validate-PRs:
-    uses: ./.github/workflows/validate-pr.yml
+    uses: $/.github/workflows/validate-pr.yml
     with:
       branch: ${{ inputs.branch }}
       repos: "OpenGeode;OpenGeode-IO;OpenGeode-Geosciences;OpenGeode-GeosciencesIO;OpenGeode-Inspector;OpenGeode-Inspector_Geosciences;OpenGeode-Stochastic;Geode-Common_private;Geode-Conversion_private;Geode-Background_private;Geode-Simplex_private;Geode-Hybrid_private;Geode-Hybrid_Geosciences_private;Geode-Viewables_private;Geode-Explicit_private;Geode-Explicit_Geosciences_private;Geode-Implicit_private;Geode-DHI;Geode-SLB;Geode-Fracsima"
@@ -238,7 +238,7 @@ jobs:
 
   merge-PRs:
     needs: [validate-PRs, linux-test, windows-test]
-    uses: ./.github/workflows/merge-pr.yml
+    uses: $/.github/workflows/merge-pr.yml
     with:
       branch: ${{ inputs.branch }}
       repos: ${{ needs.validate-PRs.outputs.repos }}
@@ -251,7 +251,7 @@ jobs:
     needs: [validate-PRs, merge-PRs]
     timeout-minutes: 180
     steps:
-      - uses: Geode-solutions/Versions/deploy-ecosystem@master
+      - uses: $/deploy-ecosystem
         with:
           version: ${{ needs.validate-PRs.outputs.base }}
           token: ${{ secrets.TOKEN }}

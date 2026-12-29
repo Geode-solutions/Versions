@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   validate-PRs:
-    uses: ./.github/workflows/validate-pr.yml
+    uses: $/.github/workflows/validate-pr.yml
     with:
       branch: ${{ inputs.branch }}
       repos: "Style;Vease;Vease-Modeling;PEGGHy;OpenGeodeWeb-Front;Cloud-API;Vease-Viewer;PEGGHy-Viewer;OpenGeodeWeb-Viewer;Vease-Back;Vease-Modeling-Back;PEGGHy-Back;OpenGeodeWeb-Back;OpenGeodeWeb-Microservice;OpenGeodeWeb-Router"
@@ -30,7 +30,7 @@ jobs:
 
   js-configs:
     needs: validate-PRs
-    uses: ./.github/workflows/repo-configs.yml
+    uses: $/.github/workflows/repo-configs.yml
     with:
       branch: ${{ inputs.branch }}
       repos: "Style;Vease;Vease-Modeling;PEGGHy;OpenGeodeWeb-Front;Cloud-API"
@@ -39,7 +39,7 @@ jobs:
 
   py-configs:
     needs: validate-PRs
-    uses: ./.github/workflows/repo-configs.yml
+    uses: $/.github/workflows/repo-configs.yml
     with:
       branch: ${{ inputs.branch }}
       repos: "Vease-Viewer;PEGGHy-Viewer;OpenGeodeWeb-Viewer;Vease-Back;Vease-Modeling-Back;PEGGHy-Back;OpenGeodeWeb-Back;OpenGeodeWeb-Microservice;OpenGeodeWeb-Router"
@@ -381,7 +381,7 @@ jobs:
 
   merge-PRs:
     needs: [validate-PRs, test-js, test-js-e2e, test-py]
-    uses: ./.github/workflows/merge-pr.yml
+    uses: $/.github/workflows/merge-pr.yml
     with:
       branch: ${{ inputs.branch }}
       repos: ${{ needs.validate-PRs.outputs.repos }}
@@ -394,7 +394,7 @@ jobs:
     needs: [validate-PRs, merge-PRs]
     timeout-minutes: 180
     steps:
-      - uses: Geode-solutions/Versions/deploy-ecosystem@master
+      - uses: $/deploy-ecosystem
         with:
           version: ${{ needs.validate-PRs.outputs.base }}
           token: ${{ secrets.TOKEN }}

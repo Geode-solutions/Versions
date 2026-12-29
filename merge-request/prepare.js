@@ -16,29 +16,56 @@ const UPDATE_ROUNDS = 3;
 
 const MERGE_WORKFLOWS = { cpp: "cpp-merge-request.yml", web: "web-merge-request.yml" };
 
-const deploy_state = (conclusion) => (conclusion === "success" ? "success" : "failure");
+const was_started = (step) =>
+  step && !["queued", "pending"].includes(step.status) && step.conclusion !== "skipped";
 
-// Deploy result of a finished run, undefined when it had nothing to deploy
-function run_deploy_state(jobs) {
-  const deploy = jobs.find((job) => job.name === "deploy");
+// What an attempt of a run left behind: "deployed", "not deployed", "partially merged",
+// or undefined when it changed nothing. The step names are the ones of merge-pr.yml
+function attempt_state(jobs) {
+  const deploy_state = (job) => (job?.conclusion === "success" ? "deployed" : "not deployed");
   const merge = jobs.find((job) => job.name.startsWith("merge-PRs"));
   if (merge) {
-    // Merged but not deployed counts as a failure, whatever stopped the deploy
-    return merge.conclusion === "success" ? deploy_state(deploy?.conclusion) : undefined;
+    if (merge.conclusion === "success") {
+      return deploy_state(jobs.find((job) => job.name === "deploy"));
+    }
+    const find_step = (name) => merge.steps?.find((step) => step.name === name);
+    // Partial unless known otherwise, e.g. when the job is cancelled during the merges
+    return was_started(find_step("Merge")) && !was_started(find_step("Nothing merged"))
+      ? "partially merged"
+      : undefined;
   }
   const direct = jobs.find((job) => job.name === "deploy-ecosystem");
-  return direct?.steps?.length ? deploy_state(direct.conclusion) : undefined;
+  return direct?.steps?.length ? deploy_state(direct) : undefined;
 }
 
-// Latest deploy of next, launched by a merge request or by deploy.yml.
-// Returns undefined if it succeeded, its URL otherwise
-export async function find_failed_deploy(github, workflow) {
+// Goes back to the previous attempts when the last one changed nothing or is not finished:
+// a rerun waiting in the queue does not fix anything yet
+async function run_state(github, run) {
+  const last = run.status === "completed" ? run.run_attempt : run.run_attempt - 1;
+  for (let attempt_number = last; attempt_number > 0; attempt_number--) {
+    const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+      owner: OWNER,
+      repo: "Versions",
+      run_id: run.id,
+      attempt_number,
+      per_page: 100,
+    });
+    const state = attempt_state(jobs);
+    if (state) {
+      return state;
+    }
+  }
+  return undefined;
+}
+
+// The latest run that merged or deployed something decides. Returns why the queue is stopped,
+// undefined when it is not. A partial merge only lets its own branch go on, to finish it
+export async function find_queue_problem(github, workflow, branch) {
   const list = async (workflow_id) => {
     const { data } = await github.rest.actions.listWorkflowRuns({
       owner: OWNER,
       repo: "Versions",
       workflow_id,
-      status: "completed",
       per_page: 50,
     });
     return data.workflow_runs;
@@ -49,19 +76,31 @@ export async function find_failed_deploy(github, workflow) {
     (a, b) => Date.parse(b.run_started_at) - Date.parse(a.run_started_at),
   );
   for (const run of runs) {
-    const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
-      owner: OWNER,
-      repo: "Versions",
-      run_id: run.id,
-      filter: "latest",
-      per_page: 100,
-    });
-    const state = run_deploy_state(jobs);
+    const state = await run_state(github, run);
+    if (state === "partially merged") {
+      return run.display_title.endsWith(` - ${branch}`)
+        ? undefined
+        : `the last merge request is only partially merged, finish it first: ${run.html_url}`;
+    }
+    if (state === "not deployed") {
+      return `the last deploy failed, rerun its failed jobs first: ${run.html_url}`;
+    }
     if (state) {
-      return state === "success" ? undefined : run.html_url;
+      return undefined;
     }
   }
   return undefined;
+}
+
+// GitHub sometimes transiently answers with an empty list of runs
+async function inspect_current_checks(github, repo, sha, sleep) {
+  for (let attempt = 1; ; attempt++) {
+    const checks = await inspect_checks(github, repo, sha);
+    if (checks.started || attempt >= 5) {
+      return checks;
+    }
+    await sleep(2 * attempt);
+  }
 }
 
 function check_problems(checks) {
@@ -179,11 +218,11 @@ export async function update_branches(github, graph, repos, branch, sleep = wait
 // Returns the pull requests to merge, each one pinned to its tested commit
 export async function prepare({ github, branch, workflow, repos, force = false, sleep = wait }) {
   if (!force) {
-    const failed_deploy = await find_failed_deploy(github, workflow);
-    if (failed_deploy) {
+    const problem = await find_queue_problem(github, workflow, branch);
+    if (problem) {
       throw new Error(
-        `the last deploy failed, the queue is stopped until a deploy succeeds: ${failed_deploy}\n` +
-          "Rerun its failed jobs, or dispatch the merge request from Versions with force to merge the fix",
+        `${problem}\nThis merge request left the queue, dispatch it again afterwards. ` +
+          "To merge the fix of a deploy, dispatch it from Versions with force",
       );
     }
   }
@@ -196,7 +235,7 @@ export async function prepare({ github, branch, workflow, repos, force = false, 
       }
       await Promise.all(
         prs.map(async (pr) => {
-          pr.problems.push(...check_problems(await inspect_checks(github, pr.repo, pr.sha)));
+          pr.problems.push(...check_problems(await inspect_current_checks(github, pr.repo, pr.sha, sleep)));
           pr.behind = await is_behind(github, pr.repo, branch);
           console.log(
             `${pr.repo}: PR #${pr.number}, ${pr.behind ? `behind ${BASE}` : "up to date"}, ${pr.problems.join(", ") || "ready"}`,

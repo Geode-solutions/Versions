@@ -50,7 +50,7 @@ jobs:
           file: "-ubuntu-private.tar.gz"
           token: ${{ steps.token.outputs.token }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.validate-PRs.outputs.base }}
+          base: next
           download: "false"
 
   linux-test:
@@ -84,7 +84,7 @@ jobs:
           repo: Geode-solutions/${{ matrix.repo }}
           token: ${{ steps.token.outputs.token }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.validate-PRs.outputs.base }}
+          base: next
           path: ${{ matrix.repo }}
       - name: Libraries
         id: libraries
@@ -132,7 +132,7 @@ jobs:
           file: "-win64-private.zip"
           token: ${{ steps.token.outputs.token }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.validate-PRs.outputs.base }}
+          base: next
           download: "false"
 
   windows-test:
@@ -169,7 +169,7 @@ jobs:
               repo: Geode-solutions/${{ matrix.repo }}
               token: ${{ steps.token.outputs.token }}
               branch: ${{ inputs.branch }}
-              base: ${{ needs.validate-PRs.outputs.base }}
+              base: next
               path: ${{ matrix.repo }}
       - name: Libraries
         id: libraries
@@ -253,7 +253,7 @@ jobs:
     steps:
       - uses: $/deploy-ecosystem
         with:
-          version: ${{ needs.validate-PRs.outputs.base }}
+          version: next
           token: ${{ secrets.TOKEN }}
           workflow: cpp
       - name: Post to a Slack channel
@@ -270,6 +270,6 @@ jobs:
         uses: slackapi/slack-github-action@v1
         with:
           channel-id: C0598GTCLGH
-          slack-message: ":x: ${{ inputs.branch }}: C++ merge request merged but NOT deployed, the queue is stopped until a deploy succeeds: rerun the failed job\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          slack-message: ":x: ${{ inputs.branch }}: C++ merge request merged but NOT deployed: rerun the failed job. Until a deploy succeeds, the waiting merge requests are refused and have to be dispatched again\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

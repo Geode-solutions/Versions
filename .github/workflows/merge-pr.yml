@@ -22,7 +22,10 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/github-script@v8
+      # The validation of the next merge requests reads the result of "Merge" and "Nothing merged",
+      # to know if this one stops the queue: rename them in merge-request/prepare.js too
+      - name: Merge
+        uses: actions/github-script@v8
         id: merge
         env:
           BRANCH: ${{ inputs.branch }}
@@ -46,13 +49,17 @@ jobs:
               })
             } catch (error) {
               core.setOutput('message', error.message)
+              core.setOutput('nothing_merged', !error.partial)
               core.setFailed(error.message)
             }
+      - name: Nothing merged
+        if: ${{ !cancelled() && steps.merge.outputs.nothing_merged == 'true' }}
+        run: echo "The queue goes on"
       - name: Post to a Slack channel
         if: failure() || cancelled()
         uses: slackapi/slack-github-action@v1
         with:
           channel-id: C0598GTCLGH
-          slack-message: ":x: ${{ inputs.branch }}: merge failed, ${{ steps.merge.outputs.message || 'check which PRs are merged' }}\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          slack-message: ":x: ${{ inputs.branch }}: merge failed, ${{ steps.merge.outputs.message || 'cancelled or time limit reached, check which PRs are merged: the queue is stopped' }}\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

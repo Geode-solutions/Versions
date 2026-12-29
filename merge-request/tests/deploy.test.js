@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import deploy_graph from "../../deploy-ecosystem/deploy-graph.js";
 import * as graphs from "../../deploy-ecosystem/graph.js";
-import { wait_for_run_conclusion } from "../../deploy-ecosystem/utils.js";
+import { finish_last_deploy, wait_for_run_conclusion } from "../../deploy-ecosystem/utils.js";
 import { no_sleep } from "./fake-github.js";
 
 test("every upstream repository comes before its downstream ones", () => {
@@ -45,11 +45,12 @@ test("a failed deploy skips the downstream repositories and lets the others fini
   assert.deepEqual(done, ["d", "e"]);
 });
 
-function fake_octokit(conclusions, jobs) {
+function fake_octokit(conclusions, jobs, last_run) {
   const octokit = {
     reruns: 0,
     paginate: async () => jobs,
     actions: {
+      listWorkflowRuns: async () => ({ data: { workflow_runs: last_run ? [last_run] : [] } }),
       getWorkflowRun: async () => ({
         data: { status: "completed", conclusion: conclusions[octokit.reruns] },
       }),
@@ -79,4 +80,42 @@ test("a failed deploy is rerun once", async () => {
 test("a failed semantic-release is not rerun", async () => {
   const octokit = fake_octokit(["failure", "success"], [failed("deploy / semantic-release")]);
   assert.equal(await wait_for_run_conclusion(octokit, "o", "r", 1, 0), "failure");
+});
+
+const last_run = (status, conclusion) => ({ id: 1, status, conclusion, html_url: "url1" });
+const released = { name: "deploy / semantic-release", conclusion: "success" };
+const finish = (octokit) => finish_last_deploy(octokit, "o", "r", "next", 0);
+
+test("without new release, the last deploy is left alone when it succeeded", async () => {
+  const octokit = fake_octokit([], [], last_run("completed", "success"));
+  await finish(octokit);
+  assert.equal(octokit.reruns, 0);
+  await finish(fake_octokit([], []));
+});
+
+test("a release whose deploy failed is finished, not skipped", async () => {
+  const jobs = [released, failed("deploy / release-node")];
+  for (const conclusion of ["failure", "cancelled"]) {
+    const fixed = fake_octokit([conclusion, "success"], jobs, last_run("completed", conclusion));
+    await finish(fixed);
+    assert.equal(fixed.reruns, 1);
+  }
+  const lasting = Array(9).fill("failure");
+  await assert.rejects(
+    finish(fake_octokit(lasting, jobs, last_run("completed", "failure"))),
+    /r failed to deploy/,
+  );
+});
+
+test("a deploy still running is waited for, not rerun", async () => {
+  const octokit = fake_octokit(["success"], [released], last_run("in_progress", null));
+  await finish(octokit);
+  assert.equal(octokit.reruns, 0);
+});
+
+test("a release that stopped at its tag needs a manual release", async () => {
+  const jobs = [failed("deploy / semantic-release")];
+  const octokit = fake_octokit(["failure"], jobs, last_run("completed", "failure"));
+  await assert.rejects(finish(octokit), /manual_release.yml on next: url1/);
+  assert.equal(octokit.reruns, 0);
 });

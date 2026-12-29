@@ -21,8 +21,6 @@ on:
         type: boolean
         default: false
     outputs:
-      base:
-        value: ${{ jobs.validate-PRs.outputs.base }}
       repos_array:
         value: ${{ jobs.validate-PRs.outputs.repos_array }}
       repos:
@@ -37,7 +35,6 @@ jobs:
     # Updating several dependent repositories runs their PR tests one after the other
     timeout-minutes: 240
     outputs:
-      base: ${{ steps.check.outputs.base }}
       repos: ${{ steps.check.outputs.repos }}
       repos_array: ${{ steps.check.outputs.repos_array }}
       prs: ${{ steps.check.outputs.prs }}
@@ -60,7 +57,6 @@ jobs:
             const { BRANCH, REPOS, WORKFLOW, FORCE } = process.env
             const { prepare } = await import(`${process.env.GITHUB_WORKSPACE}/merge-request/prepare.js`)
             const repos = REPOS.split(';')
-            core.setOutput('base', 'next')
             core.setOutput('repos', REPOS)
             core.setOutput('repos_array', JSON.stringify(repos))
             try {

@@ -13,7 +13,7 @@ function fake_pulls(repos, calls) {
     list: async ({ repo }) => {
       const pr = repos[repo];
       return {
-        data: pr && !pr.merged ? [{ number: pr.number ?? 1, head: { ref: "feat/a" } }] : [],
+        data: pr && !pr.merged && !pr.closed ? [{ number: pr.number ?? 1, head: { ref: "feat/a" } }] : [],
       };
     },
     get: async ({ repo }) => {
@@ -102,7 +102,8 @@ export function fake_github({ repos = {}, runs = {}, jobs = {} } = {}) {
       listWorkflowRuns: async ({ workflow_id }) => ({
         data: { workflow_runs: runs[workflow_id] ?? [] },
       }),
-      listJobsForWorkflowRun: async ({ run_id }) => jobs[run_id] ?? [],
+      listJobsForWorkflowRunAttempt: async ({ run_id, attempt_number }) =>
+        jobs[`${run_id}/${attempt_number}`] ?? jobs[run_id] ?? [],
     },
   };
   return { rest, calls, paginate: (request, options) => request(options) };

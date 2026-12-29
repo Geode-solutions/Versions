@@ -10,6 +10,9 @@ const OK_CONCLUSIONS = ["success", "skipped", "neutral"];
 // (each night). A branch missing only these is up to date, testing it again would prove nothing
 const GENERATED_FILES = [/(^|\/)requirements\.txt$/, /\.webm$/];
 
+// Most files that the comparison of two commits returns
+const MAX_COMPARED_FILES = 300;
+
 export const wait = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
 export async function find_pull_request(github, repo, branch) {
@@ -139,7 +142,12 @@ export async function is_behind(github, repo, branch) {
     repo,
     basehead: `${branch}...${BASE}`,
   });
-  return (data.files ?? []).some(
+  const files = data.files ?? [];
+  // The list is cut at this size: a real change may be missing from it
+  if (files.length >= MAX_COMPARED_FILES) {
+    return true;
+  }
+  return files.some(
     (file) => !GENERATED_FILES.some((pattern) => pattern.test(file.filename)),
   );
 }

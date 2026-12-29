@@ -61,7 +61,7 @@ jobs:
           file: ".tgz"
           token: ${{ secrets.TOKEN }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.validate-PRs.outputs.base }}
+          base: next
       - name: Save data to file
         run: echo "${{ steps.repos.outputs.path }}" > repos_path.txt
       - uses: actions/upload-artifact@v7
@@ -85,7 +85,7 @@ jobs:
           file: ".whl"
           token: ${{ secrets.TOKEN }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.validate-PRs.outputs.base }}
+          base: next
       - name: Save data to file
         run: echo "${{ steps.repos.outputs.path }}" > repos_path.txt
       - uses: actions/upload-artifact@v7
@@ -108,7 +108,7 @@ jobs:
           file: "pyinstaller-${{ runner.os }}.zip"
           token: ${{ secrets.TOKEN }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.validate-PRs.outputs.base }}
+          base: next
       - name: Save data to file
         run: echo "${{ steps.repos.outputs.path }}" > pyinstallers_path.txt
         shell: bash
@@ -159,7 +159,7 @@ jobs:
           repo: "Geode-solutions/${{ matrix.config.repo }}"
           token: ${{ secrets.TOKEN }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.validate-PRs.outputs.base }}
+          base: next
       - uses: actions/download-artifact@v8
         with:
           name: tarballs-${{ runner.os }}
@@ -227,7 +227,7 @@ jobs:
           repo: "Geode-solutions/${{ matrix.config.repo }}"
           token: ${{ secrets.TOKEN }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.validate-PRs.outputs.base }}
+          base: next
       - uses: actions/download-artifact@v8
         with:
           name: tarballs-${{ runner.os }}
@@ -321,7 +321,7 @@ jobs:
           repo: "Geode-solutions/${{ matrix.config.repo }}"
           token: ${{ secrets.TOKEN }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.validate-PRs.outputs.base }}
+          base: next
       - uses: actions/download-artifact@v8
         with:
           name: wheels-${{ runner.os }}
@@ -396,7 +396,7 @@ jobs:
     steps:
       - uses: $/deploy-ecosystem
         with:
-          version: ${{ needs.validate-PRs.outputs.base }}
+          version: next
           token: ${{ secrets.TOKEN }}
           workflow: web
       - name: Post to a Slack channel
@@ -413,6 +413,6 @@ jobs:
         uses: slackapi/slack-github-action@v1
         with:
           channel-id: C0598GTCLGH
-          slack-message: ":x: ${{ inputs.branch }}: Web merge request merged but NOT deployed, the queue is stopped until a deploy succeeds: rerun the failed job\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          slack-message: ":x: ${{ inputs.branch }}: Web merge request merged but NOT deployed: rerun the failed job. Until a deploy succeeds, the waiting merge requests are refused and have to be dispatched again\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

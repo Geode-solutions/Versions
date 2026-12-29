@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { find_failed_deploy, prepare } from "../prepare.js";
+import { find_queue_problem, prepare } from "../prepare.js";
 import { fake_github, no_sleep, test_run } from "./fake-github.js";
 
 const CPP = ["OpenGeode", "OpenGeode-IO", "OpenGeode-Inspector", "Geode-Common_private"];
@@ -141,28 +141,47 @@ test("follows the commit pushed by the PR tests", async () => {
   assert.equal((await run(github))[0].sha, "a+next+prepare");
 });
 
-const merge_jobs = (merge, deploy) => [
-  { name: "merge-PRs / merge-PRs", conclusion: merge },
+test("a cut list of changed files counts as a change", async () => {
+  // GitHub returns at most 300 files: the videos may hide a change of the code
+  const behind_files = Array.from({ length: 300 }, (_, i) => `public/features/${i}.webm`);
+  const github = fake_github({ repos: { OpenGeode: { sha: "a", behind_files } } });
+  assert.equal((await run(github))[0].sha, "a+next");
+});
+
+test("an empty list of PR runs is asked again", async () => {
+  let calls = 0;
+  const checks = () => (++calls < 3 ? [] : test_run("completed", "success"));
+  const github = fake_github({ repos: { OpenGeode: { sha: "a", checks } } });
+  assert.equal((await run(github)).length, 1);
+});
+
+const step = (name, conclusion) => ({ name, conclusion, status: "completed" });
+const merge_jobs = (merge, deploy, steps = []) => [
+  { name: "merge-PRs / merge-PRs", conclusion: merge, steps },
   { name: "deploy", conclusion: deploy, steps: [] },
 ];
 const direct_jobs = (conclusion, steps = [{}]) => [{ name: "deploy-ecosystem", conclusion, steps }];
-const merge_run = (id, hour) => ({
+const merge_run = (id, hour, extra = {}) => ({
   id,
+  status: "completed",
+  run_attempt: 1,
   run_started_at: `2026-12-29T${hour}:00:00Z`,
+  display_title: "Ecosystem branch check (C++) - feat/other",
   html_url: `url${id}`,
+  ...extra,
 });
-const deploy_run = (id, hour, kind) => ({
-  ...merge_run(id, hour),
-  display_title: `Deploy ecosystem (${kind}) - next`,
-});
+const deploy_run = (id, hour, kind) =>
+  merge_run(id, hour, { display_title: `Deploy ecosystem (${kind}) - next` });
+const queue_problem = (runs, jobs, branch = "feat/a") =>
+  find_queue_problem(fake_github({ runs, jobs }), "cpp", branch);
 
-test("the queue stops after a failed deploy, unless forced", async () => {
+test("a failed deploy refuses the merge requests, unless forced", async () => {
   const github = fake_github({
     repos: { OpenGeode: { sha: "a" } },
     runs: { "cpp-merge-request.yml": [merge_run(1, 10)] },
     jobs: { 1: merge_jobs("success", "failure") },
   });
-  await assert.rejects(run(github), /last deploy failed[^]*url1/);
+  await assert.rejects(run(github), /last deploy failed[^]*url1[^]*dispatch it again/);
   assert.equal((await run(github, { force: true })).length, 1);
 });
 
@@ -178,10 +197,53 @@ test("the latest deploy of the same kind decides", async () => {
     // Failed tests: nothing merged, nothing to deploy
     4: merge_jobs("skipped", "skipped"),
   };
-  assert.equal(await find_failed_deploy(fake_github({ runs, jobs }), "cpp"), undefined);
+  assert.equal(await queue_problem(runs, jobs), undefined);
   jobs[2] = direct_jobs("failure");
-  assert.equal(await find_failed_deploy(fake_github({ runs, jobs }), "cpp"), "url2");
+  assert.match(await queue_problem(runs, jobs), /url2$/);
   // Cancelled while waiting in the queue: it never started
   jobs[2] = direct_jobs("cancelled", []);
-  assert.equal(await find_failed_deploy(fake_github({ runs, jobs }), "cpp"), "url1");
+  assert.match(await queue_problem(runs, jobs), /url1$/);
+});
+
+test("a partial merge only lets its own branch go on", async () => {
+  const runs = { "cpp-merge-request.yml": [merge_run(1, 10)] };
+  for (const conclusion of ["failure", "cancelled"]) {
+    const jobs = {
+      1: merge_jobs(conclusion, "skipped", [
+        step("Merge", conclusion),
+        step("Nothing merged", "skipped"),
+      ]),
+    };
+    assert.match(await queue_problem(runs, jobs), /partially merged[^]*url1/);
+    assert.equal(await queue_problem(runs, jobs, "feat/other"), undefined);
+  }
+});
+
+test("a merge that changed nothing does not stop the queue", async () => {
+  const runs = { "cpp-merge-request.yml": [merge_run(1, 10)] };
+  const refused = [step("Merge", "failure"), step("Nothing merged", "success")];
+  assert.equal(
+    await queue_problem(runs, { 1: merge_jobs("failure", "skipped", refused) }),
+    undefined,
+  );
+  const never_started = [step("Merge", "skipped"), step("Nothing merged", "skipped")];
+  assert.equal(
+    await queue_problem(runs, { 1: merge_jobs("cancelled", "skipped", never_started) }),
+    undefined,
+  );
+});
+
+test("the rerun of a failed deploy counts once it is finished", async () => {
+  const jobs = {
+    "1/1": merge_jobs("success", "failure"),
+    "1/2": merge_jobs("success", "success"),
+  };
+  const rerun = (status) => ({
+    "cpp-merge-request.yml": [merge_run(1, 12, { run_attempt: 2, status })],
+  });
+  assert.match(await queue_problem(rerun("pending"), jobs), /last deploy failed/);
+  assert.equal(await queue_problem(rerun("completed"), jobs), undefined);
+  // Every job rerun instead of the failed ones: stops at the validation, still not deployed
+  jobs["1/2"] = merge_jobs("skipped", "skipped");
+  assert.match(await queue_problem(rerun("completed"), jobs), /last deploy failed/);
 });

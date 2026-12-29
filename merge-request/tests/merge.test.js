@@ -27,7 +27,7 @@ const BLOCKERS = {
   "a push during the check": [{ sha: "c" }, /Vease: new commits during the check/],
   "a conflict": [{ sha: "b", mergeable: false }, /Vease: conflicts with next/],
   "next moving": [{ sha: "b", behind_files: ["x.ts"] }, /Vease: next moved during the check/],
-  "a closed PR": [undefined, /Vease: PR closed or merged/],
+  "a closed PR": [{ sha: "b", closed: true }, /Vease: PR closed or merged/],
 };
 
 for (const [name, [state, message]] of Object.entries(BLOCKERS)) {
@@ -36,6 +36,7 @@ for (const [name, [state, message]] of Object.entries(BLOCKERS)) {
     await assert.rejects(run(github, [pin("Style", "a"), pin("Vease", "b")]), (error) => {
       assert.match(error.message, /^nothing merged/);
       assert.match(error.message, message);
+      assert.equal(error.partial, false);
       return true;
     });
     assert.deepEqual(merges(github), []);
@@ -62,8 +63,22 @@ test("names what is merged when GitHub refuses one merge", async () => {
   });
   await assert.rejects(
     run(github, [pin("Style", "a"), pin("Vease", "b")]),
-    /PARTIALLY MERGED[^]*merged: Vease\nStyle: HTTP 405/,
+    /PARTIALLY MERGED[^]*merged: Vease\n[^]*\nStyle: HTTP 405/,
   );
+});
+
+test("a partial merge keeps the test releases and can be finished by a rerun", async () => {
+  const repos = { Style: { sha: "a", merge_error: 405 }, Vease: { sha: "b" } };
+  const github = fake_github({ repos });
+  const pins = [pin("Style", "a"), pin("Vease", "b")];
+  await assert.rejects(run(github, pins), (error) => error.partial);
+  assert.ok(!github.calls.some((call) => call.startsWith("delete")));
+  // Still refused: Vease stays merged, the queue must not go on
+  await assert.rejects(run(github, pins), (error) => error.partial);
+  repos.Style.merge_error = undefined;
+  await run(github, pins);
+  assert.equal(merges(github).filter((call) => call === "merge Vease b").length, 1);
+  assert.ok(github.calls.includes("delete Vease heads/feat/a"));
 });
 
 test("a merge reported as failed but done is a success", async () => {

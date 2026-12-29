@@ -7,53 +7,49 @@ on:
       branch:
         type: string
         required: true
+      force:
+        description: "Merge although the last deploy failed, e.g. to merge its fix"
+        type: boolean
+        default: false
 
+# One merge request at a time: the next one starts once this one is merged and deployed.
+# Same group as deploy.yml. Every workflow of the group needs queue: max, otherwise a new run cancels the waiting ones
 concurrency:
-  group: ${{ inputs.branch }}
-  cancel-in-progress: true
+  group: next-web
+  queue: max
 
 jobs:
-  validate-js-PRs:
-    uses: Geode-solutions/Versions/.github/workflows/validate-pr.yml@master
+  validate-PRs:
+    uses: ./.github/workflows/validate-pr.yml
+    with:
+      branch: ${{ inputs.branch }}
+      repos: "Style;Vease;Vease-Modeling;PEGGHy;OpenGeodeWeb-Front;Cloud-API;Vease-Viewer;PEGGHy-Viewer;OpenGeodeWeb-Viewer;Vease-Back;Vease-Modeling-Back;PEGGHy-Back;OpenGeodeWeb-Back;OpenGeodeWeb-Microservice;OpenGeodeWeb-Router"
+      workflow: web
+      force: ${{ inputs.force }}
+    secrets: inherit
+
+  js-configs:
+    needs: validate-PRs
+    uses: ./.github/workflows/repo-configs.yml
     with:
       branch: ${{ inputs.branch }}
       repos: "Style;Vease;Vease-Modeling;PEGGHy;OpenGeodeWeb-Front;Cloud-API"
       workflow: js
     secrets: inherit
 
-  validate-py-PRs:
-    uses: Geode-solutions/Versions/.github/workflows/validate-pr.yml@master
+  py-configs:
+    needs: validate-PRs
+    uses: ./.github/workflows/repo-configs.yml
     with:
       branch: ${{ inputs.branch }}
       repos: "Vease-Viewer;PEGGHy-Viewer;OpenGeodeWeb-Viewer;Vease-Back;Vease-Modeling-Back;PEGGHy-Back;OpenGeodeWeb-Back;OpenGeodeWeb-Microservice;OpenGeodeWeb-Router"
       workflow: py
     secrets: inherit
 
-  base:
-    needs: [validate-js-PRs, validate-py-PRs]
-    runs-on: ubuntu-24.04
-    outputs:
-      base: ${{ steps.base.outputs.base }}
-    steps:
-      - name: Set base branch
-        id: base
-        run: |
-          echo "JS base: ${{ needs.validate-js-PRs.outputs.base }}"
-          echo "Py base: ${{ needs.validate-py-PRs.outputs.base }}"
-          if [[ -n "${{ needs.validate-js-PRs.outputs.base }}" ]]; then
-            echo "Using JS base"
-            echo "base=${{ needs.validate-js-PRs.outputs.base }}" >> $GITHUB_OUTPUT
-          elif [[ -n "${{ needs.validate-py-PRs.outputs.base }}" ]]; then
-            echo "Using Py base"
-            echo "base=${{ needs.validate-py-PRs.outputs.base }}" >> $GITHUB_OUTPUT
-          else
-            echo "Using default base 'next'"
-            echo "base=next" >> $GITHUB_OUTPUT
-          fi
-
   tarballs:
-    needs: [validate-js-PRs, validate-py-PRs, base]
+    needs: [validate-PRs, js-configs, py-configs]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       matrix:
         os: [ubuntu-24.04, windows-2022]
@@ -61,11 +57,11 @@ jobs:
       - uses: Geode-solutions/actions/get-release@master
         id: repos
         with:
-          repository: ${{ needs.validate-js-PRs.outputs.repos }};${{ needs.validate-py-PRs.outputs.repos }}
+          repository: ${{ needs.validate-PRs.outputs.repos }}
           file: ".tgz"
           token: ${{ secrets.TOKEN }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.base.outputs.base }}
+          base: ${{ needs.validate-PRs.outputs.base }}
       - name: Save data to file
         run: echo "${{ steps.repos.outputs.path }}" > repos_path.txt
       - uses: actions/upload-artifact@v7
@@ -74,8 +70,9 @@ jobs:
           path: .
 
   wheels:
-    needs: [validate-js-PRs, validate-py-PRs, base]
+    needs: [validate-PRs, js-configs, py-configs]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       matrix:
         os: [ubuntu-24.04, windows-2022]
@@ -84,11 +81,11 @@ jobs:
         id: repos
         with:
           # Style is a JS repository that also publishes the geode-style wheel, which the Python repositories need
-          repository: ${{ needs.validate-py-PRs.outputs.repos }};Style
+          repository: ${{ needs.py-configs.outputs.repos }};Style
           file: ".whl"
           token: ${{ secrets.TOKEN }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.base.outputs.base }}
+          base: ${{ needs.validate-PRs.outputs.base }}
       - name: Save data to file
         run: echo "${{ steps.repos.outputs.path }}" > repos_path.txt
       - uses: actions/upload-artifact@v7
@@ -97,8 +94,9 @@ jobs:
           path: .
 
   pyinstallers:
-    needs: [validate-js-PRs, validate-py-PRs, base]
+    needs: [validate-PRs, js-configs, py-configs]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       matrix:
         os: [ubuntu-24.04, windows-2022]
@@ -106,11 +104,11 @@ jobs:
       - uses: Geode-solutions/actions/get-release@master
         id: repos
         with:
-          repository: ${{ needs.validate-py-PRs.outputs.repos }}
+          repository: ${{ needs.py-configs.outputs.repos }}
           file: "pyinstaller-${{ runner.os }}.zip"
           token: ${{ secrets.TOKEN }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.base.outputs.base }}
+          base: ${{ needs.validate-PRs.outputs.base }}
       - name: Save data to file
         run: echo "${{ steps.repos.outputs.path }}" > pyinstallers_path.txt
         shell: bash
@@ -130,7 +128,7 @@ jobs:
   # Browser, desktop and extension tests run in shards (test-js-e2e), one entry per shard,
   # as many as the repo's config.json "shards" (default 3); the other configs run once (test-js)
   split-js-configs:
-    needs: validate-js-PRs
+    needs: js-configs
     runs-on: ubuntu-24.04
     outputs:
       e2e: ${{ steps.split.outputs.e2e }}
@@ -142,12 +140,13 @@ jobs:
           echo "e2e=$(echo "$CONFIGS" | jq -c '[.[] | select(.config == "browser" or .config == "desktop" or .config == "extension") | (.shards // 3) as $total | range(1; $total + 1) as $index | . + {shard: $index, shards: $total}]')" >> "$GITHUB_OUTPUT"
           echo "others=$(echo "$CONFIGS" | jq -c '[.[] | select(.config != "browser" and .config != "desktop" and .config != "extension")]')" >> "$GITHUB_OUTPUT"
         env:
-          CONFIGS: ${{ needs.validate-js-PRs.outputs.repo_configs }}
+          CONFIGS: ${{ needs.js-configs.outputs.repo_configs }}
 
   test-js:
     name: JS ${{ matrix.config.repo }} ${{ matrix.config.config }} ${{ matrix.os }}
-    needs: [split-js-configs, tarballs, pyinstallers, base]
+    needs: [validate-PRs, split-js-configs, tarballs, pyinstallers]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       matrix:
         config: ${{ fromJSON(needs.split-js-configs.outputs.others) }}
@@ -160,7 +159,7 @@ jobs:
           repo: "Geode-solutions/${{ matrix.config.repo }}"
           token: ${{ secrets.TOKEN }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.base.outputs.base }}
+          base: ${{ needs.validate-PRs.outputs.base }}
       - uses: actions/download-artifact@v8
         with:
           name: tarballs-${{ runner.os }}
@@ -213,8 +212,9 @@ jobs:
 
   test-js-e2e:
     name: JS ${{ matrix.config.repo }} ${{ matrix.config.config }} ${{ matrix.os }} shard ${{ matrix.config.shard }}/${{ matrix.config.shards }}
-    needs: [split-js-configs, tarballs, pyinstallers, base]
+    needs: [validate-PRs, split-js-configs, tarballs, pyinstallers]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       matrix:
         config: ${{ fromJSON(needs.split-js-configs.outputs.e2e) }}
@@ -227,7 +227,7 @@ jobs:
           repo: "Geode-solutions/${{ matrix.config.repo }}"
           token: ${{ secrets.TOKEN }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.base.outputs.base }}
+          base: ${{ needs.validate-PRs.outputs.base }}
       - uses: actions/download-artifact@v8
         with:
           name: tarballs-${{ runner.os }}
@@ -306,11 +306,12 @@ jobs:
 
   test-py:
     name: Python ${{ matrix.config.repo }} ${{ matrix.config.config }} ${{ matrix.os }}
-    needs: [validate-py-PRs, wheels, base]
+    needs: [validate-PRs, py-configs, wheels]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       matrix:
-        config: ${{ fromJSON(needs.validate-py-PRs.outputs.repo_configs) }}
+        config: ${{ fromJSON(needs.py-configs.outputs.repo_configs) }}
         os: [ubuntu-24.04, windows-2022]
       fail-fast: false
     steps:
@@ -320,7 +321,7 @@ jobs:
           repo: "Geode-solutions/${{ matrix.config.repo }}"
           token: ${{ secrets.TOKEN }}
           branch: ${{ inputs.branch }}
-          base: ${{ needs.base.outputs.base }}
+          base: ${{ needs.validate-PRs.outputs.base }}
       - uses: actions/download-artifact@v8
         with:
           name: wheels-${{ runner.os }}
@@ -359,8 +360,8 @@ jobs:
 
   # Rebuilds the Slack message from the final run state: concurrent failing jobs may have overwritten each other
   slack:
-    needs: [test-js, test-js-e2e, test-py]
-    if: failure() && contains(needs.*.result, 'failure')
+    needs: [js-configs, py-configs, split-js-configs, tarballs, wheels, pyinstallers, test-js, test-js-e2e, test-py]
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-24.04
     steps:
       - uses: Geode-solutions/actions/slack/merge-request@master
@@ -369,37 +370,49 @@ jobs:
           branch: ${{ inputs.branch }}
           title: Web merge request
           final: "true"
-
-  merge-PRs:
-    needs: [validate-js-PRs, validate-py-PRs, test-js, test-js-e2e, test-py]
-    uses: Geode-solutions/Versions/.github/workflows/merge-pr.yml@master
-    with:
-      branch: ${{ inputs.branch }}
-      repos: ${{ needs.validate-js-PRs.outputs.repos }};${{ needs.validate-py-PRs.outputs.repos }}
-    secrets: inherit
-
-  deploy:
-    runs-on: ubuntu-24.04
-    needs: [merge-PRs, base]
-    steps:
-      - uses: actions/github-script@v8
-        with:
-          github-token: ${{ secrets.TOKEN }}
-          # Retry transient GitHub API failures (5xx, network errors)
-          retries: 5
-          script: |
-            await github.rest.actions.createWorkflowDispatch({
-              owner: 'Geode-solutions',
-              repo: 'Versions',
-              workflow_id: 'deploy.yml',
-              ref: 'master',
-              inputs: { branch: '${{ needs.base.outputs.base }}', workflow: 'web' }
-            })
-      - name: Post to a Slack channel
-        id: slack
+      # Only the failed test jobs post on their own, not the ones stopped by their time limit (cancelled)
+      - if: contains(needs.*.result, 'cancelled') || !(needs.test-js.result == 'failure' || needs.test-js-e2e.result == 'failure' || needs.test-py.result == 'failure')
         uses: slackapi/slack-github-action@v1
         with:
           channel-id: C0598GTCLGH
-          slack-message: "Merge request for ${{ inputs.branch }} complete :tada:"
+          slack-message: ":x: ${{ inputs.branch }}: Web merge request stopped, nothing merged: a job was cancelled, reached its time limit or could not prepare the tests\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+
+  merge-PRs:
+    needs: [validate-PRs, test-js, test-js-e2e, test-py]
+    uses: ./.github/workflows/merge-pr.yml
+    with:
+      branch: ${{ inputs.branch }}
+      repos: ${{ needs.validate-PRs.outputs.repos }}
+      prs: ${{ needs.validate-PRs.outputs.prs }}
+    secrets: inherit
+
+  # In this run, not dispatched: deploy.yml would wait for the queue that this run holds
+  deploy:
+    runs-on: ubuntu-24.04
+    needs: [validate-PRs, merge-PRs]
+    timeout-minutes: 180
+    steps:
+      - uses: Geode-solutions/Versions/deploy-ecosystem@master
+        with:
+          version: ${{ needs.validate-PRs.outputs.base }}
+          token: ${{ secrets.TOKEN }}
+          workflow: web
+      - name: Post to a Slack channel
+        # A Slack error must not count as a failed deploy, which stops the queue
+        continue-on-error: true
+        uses: slackapi/slack-github-action@v1
+        with:
+          channel-id: C0598GTCLGH
+          slack-message: "Merge request for ${{ inputs.branch }} merged and deployed :tada:"
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+      - name: Post the failure to a Slack channel
+        if: failure() || cancelled()
+        uses: slackapi/slack-github-action@v1
+        with:
+          channel-id: C0598GTCLGH
+          slack-message: ":x: ${{ inputs.branch }}: Web merge request merged but NOT deployed, the queue is stopped until a deploy succeeds: rerun the failed job\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

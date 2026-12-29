@@ -1,8 +1,9 @@
 import core from "@actions/core";
 import { Octokit } from "@octokit/rest";
 
-import cpp_deploy from "./cpp.js";
-import web_deploy from "./web.js";
+import deploy_graph from "./deploy-graph.js";
+import * as graphs from "./graph.js";
+import deploy_repository from "./utils.js";
 
 const sleep = (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000));
 
@@ -32,13 +33,11 @@ try {
   const octokit = new Octokit({ auth: token });
   octokit.hook.wrap("request", retry_transient_get);
   const workflow = core.getInput("workflow");
-  if (workflow === "cpp") {
-    cpp_deploy(octokit, ref);
-  } else if (workflow === "web") {
-    web_deploy(octokit, ref);
-  } else {
+  const graph = graphs[workflow];
+  if (!graph) {
     throw new Error(`Unknown workflow: ${workflow}`);
   }
+  await deploy_graph(graph, (repo) => deploy_repository(octokit, "Geode-solutions", repo, ref));
 } catch (error) {
   core.setFailed(error.message);
 }

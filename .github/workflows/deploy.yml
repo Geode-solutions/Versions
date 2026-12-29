@@ -15,16 +15,27 @@ on:
           - cpp
           - web
 
+# The merge requests wait in the same queue (next-cpp and next-web) and deploy in their own run.
+# Every workflow of the group needs queue: max, otherwise a new run cancels the waiting ones
 concurrency:
   group: ${{ inputs.branch }}-${{ inputs.workflow }}
-  cancel-in-progress: true
+  queue: max
 
 jobs:
   deploy-ecosystem:
     runs-on: ubuntu-24.04
+    timeout-minutes: 180
     steps:
       - uses: Geode-solutions/Versions/deploy-ecosystem@master
         with:
           version: ${{ inputs.branch }}
           token: ${{ secrets.TOKEN }}
           workflow: ${{ inputs.workflow }}
+      - name: Post to a Slack channel
+        if: failure() || cancelled()
+        uses: slackapi/slack-github-action@v1
+        with:
+          channel-id: C0598GTCLGH
+          slack-message: ":x: Deploy ecosystem (${{ inputs.workflow }}) of ${{ inputs.branch }} failed${{ inputs.branch == 'next' && ', the merge requests are stopped until a deploy succeeds' || '' }}\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}

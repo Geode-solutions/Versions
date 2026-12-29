@@ -211,7 +211,7 @@ jobs:
   # Rebuilds the Slack message from the final run state: concurrent failing jobs may have overwritten each other
   slack:
     needs: [linux-test, windows-test]
-    if: failure() && contains(needs.*.result, 'failure')
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-24.04
     steps:
       - uses: Geode-solutions/actions/slack/merge-request@master
@@ -220,10 +220,17 @@ jobs:
           branch: ${{ inputs.branch }}
           title: C++ merge request
           final: "true"
+      # A job stopped by its time limit is cancelled, not failed: its own Slack step does not run
+      - if: contains(needs.*.result, 'cancelled')
+        uses: slackapi/slack-github-action@v1
+        with:
+          channel-id: C0598GTCLGH
+          slack-message: ":x: ${{ inputs.branch }}: C++ merge request stopped, nothing merged: a test job was cancelled or reached its time limit\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
 
   merge-PRs:
     needs: [validate-PRs, linux-test, windows-test]
-    if: ${{ !failure() && !cancelled() }}
     uses: Geode-solutions/Versions/.github/workflows/merge-pr.yml@master
     with:
       branch: ${{ inputs.branch }}

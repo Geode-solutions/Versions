@@ -13,7 +13,10 @@ function fake_pulls(repos, calls) {
     list: async ({ repo }) => {
       const pr = repos[repo];
       return {
-        data: pr && !pr.merged && !pr.closed ? [{ number: pr.number ?? 1, head: { ref: "feat/a" } }] : [],
+        data:
+          pr && !pr.merged && !pr.closed
+            ? [{ number: pr.number ?? 1, head: { ref: "feat/a" } }]
+            : [],
       };
     },
     get: async ({ repo }) => {
@@ -64,6 +67,7 @@ function fake_repos(repos, calls) {
       pr.behind_files = [];
       pr.checks = pr.checks_after ?? pr.checks;
     },
+    listActivities: async ({ repo }) => repos[repo].pushes ?? [],
     getReleaseByTag: async () => {
       throw http_error(404);
     },
@@ -99,9 +103,10 @@ export function fake_github({ repos = {}, runs = {}, jobs = {} } = {}) {
           },
         };
       },
-      listWorkflowRuns: async ({ workflow_id }) => ({
-        data: { workflow_runs: runs[workflow_id] ?? [] },
+      listWorkflowRuns: async ({ repo, workflow_id }) => ({
+        data: { workflow_runs: repos[repo]?.schedules ?? runs[workflow_id] ?? [] },
       }),
+      listJobsForWorkflowRun: async ({ run_id }) => jobs[run_id] ?? [],
       listJobsForWorkflowRunAttempt: async ({ run_id, attempt_number }) =>
         jobs[`${run_id}/${attempt_number}`] ?? jobs[run_id] ?? [],
     },

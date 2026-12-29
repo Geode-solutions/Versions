@@ -76,109 +76,24 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.TOKEN }}
 
-  merge-master:
-    runs-on: ubuntu-24.04
+  # In the queue of the merge requests: none of them merges or deploys during the release
+  release:
     needs: check-next
-    strategy:
-      matrix:
-        repo: ${{ fromJSON(needs.check-next.outputs.repos) }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          repository: Geode-solutions/${{ matrix.repo }}
-          token: ${{ secrets.TOKEN }}
-          fetch-depth: 0
-      - id: merge
-        run: |
-          last_master_tag=$(git describe --tags --abbrev=0 --always)
-          last_tag=$(git describe --tags $(git rev-list --tags --max-count=1))
-          echo $last_master_tag
-          echo $last_tag
-          if [ "$last_master_tag" != "$last_tag" ]; then
-            git config --global user.email "team-core@geode-solutions.com"
-            git config --global user.name "Geode-solutions robot"
-            echo "before=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
-            git merge origin/next
-            git push origin master
-            echo "after=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
-          fi
-      # The PRs target next, not the default branch: GitHub never closes the issues they fix
-      - if: steps.merge.outputs.after
-        uses: $/close-issues
-        continue-on-error: true
-        with:
-          repository: Geode-solutions/${{ matrix.repo }}
-          before: ${{ steps.merge.outputs.before }}
-          after: ${{ steps.merge.outputs.after }}
-          token: ${{ secrets.TOKEN }}
-
-  deploy-master:
-    runs-on: ubuntu-24.04
-    needs: merge-master
-    steps:
-      - uses: $/deploy-ecosystem
-        with:
-          version: master
-          token: ${{ secrets.TOKEN }}
-          workflow: cpp
-      # Not the commit that triggered the run: master may have moved since (the other version
-      # workflow commits to it too) and the push of the new versions would be rejected
-      - uses: actions/checkout@v6
-        with:
-          ref: master
-          fetch-depth: 0
-          token: ${{ secrets.TOKEN }}
-      - uses: actions/github-script@v8
-        id: update
-        with:
-          github-token: ${{ secrets.TOKEN }}
-          script: |
-            const data = require('./versions.json')
-            console.log(data)
-            let results = [];
-            let ecosystem = "Ecosystem updates: \n"
-            for (const info of data) {
-              const {repo, version, python} = info
-              console.log('Looking for repository:', repo);
-              const release = await github.rest.repos.getLatestRelease({
-                owner: context.repo.owner, 
-                repo
-              });
-              const new_version = release.data.tag_name.substring(1);
-              console.log(release.data.tag_name);
-              results.push({repo, python, 'version': new_version});
-              if (version !== new_version) {
-                ecosystem += `  * ${repo}: ${version} -> ${new_version}\n`
-              }
-            }
-            console.log("results",results)
-            const json = JSON.stringify(results.sort(), null, 2)
-            console.log(json);
-            const fs = require('fs')
-            fs.writeFile('versions.json', json, (err) => {
-              if (err) throw err;
-              console.log('The file has been saved!');
-              core.setOutput('ecosystem', ecosystem)
-            })
-      - uses: stefanzweifel/git-auto-commit-action@v7
-        id: commit
-        with:
-          commit_message: Apply version changes
-      - name: Post to a Slack channel
-        if: steps.commit.outputs.changes_detected == 'true'
-        id: slack
-        uses: slackapi/slack-github-action@v1
-        with:
-          channel-id: C0598GTCLGH
-          slack-message: "${{ steps.update.outputs.ecosystem }}"
-        env:
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+    concurrency:
+      group: next-cpp
+      queue: max
+      cancel-in-progress: false
+    uses: $/.github/workflows/release-ecosystem.yml
+    with:
+      workflow: cpp
+      repos: ${{ needs.check-next.outputs.repos }}
+    secrets: inherit
 
   # The master tests are skipped when the nightly tested the same sources: check that the final
   # wheels published on PyPI install together (public repository: free)
   check-wheels:
     runs-on: ubuntu-24.04
-    needs: deploy-master
+    needs: release
     steps:
       - uses: actions/checkout@v6
         with:
@@ -206,33 +121,3 @@ jobs:
           slack-message: "The master wheels do not install: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
-
-  merge-next:
-    runs-on: ubuntu-24.04
-    needs: [check-next, deploy-master]
-    strategy:
-      matrix:
-        repo: ${{ fromJSON(needs.check-next.outputs.repos) }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          repository: Geode-solutions/${{ matrix.repo }}
-          token: ${{ secrets.TOKEN }}
-          fetch-depth: 0
-      - run: |
-          git checkout --track origin/next 
-          git config user.email $GITHUB_ACTOR@users.noreply.github.com
-          git config user.name $GITHUB_ACTOR
-          git merge -X theirs origin/master -m "Merge with master"
-          git push origin next
-      - uses: actions/github-script@v8
-        with:
-          github-token: ${{ secrets.TOKEN }}
-          script: |
-            github.rest.actions.createWorkflowDispatch({
-              owner: 'Geode-solutions',
-              repo: '${{ matrix.repo }}',
-              workflow_id: 'schedule.yml',
-              ref: 'master',
-              inputs: { branch: 'master' }
-            })

@@ -405,7 +405,7 @@ jobs:
         uses: slackapi/slack-github-action@v1
         with:
           channel-id: C0598GTCLGH
-          slack-message: "Merge request for ${{ inputs.branch }} merged and deployed :tada:"
+          slack-message: ":tada: ${{ inputs.branch }}: Web merge request merged and deployed"
         env:
           SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
       - name: Post the failure to a Slack channel

@@ -1,0 +1,181 @@
+name: Release ecosystem
+
+# Merges next into master, deploys master, then merges master back into next.
+# Call it from a job in the concurrency group next-<workflow>, the queue of the merge requests:
+# next must not change during the release
+on:
+  workflow_call:
+    inputs:
+      workflow:
+        description: "cpp or web"
+        type: string
+        required: true
+      repos:
+        description: "JSON list of the repositories"
+        type: string
+        required: true
+
+jobs:
+  # The merge requests ahead in the queue may have changed next after the nightly tests
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/github-script@v8
+        id: check
+        env:
+          WORKFLOW: ${{ inputs.workflow }}
+          REPOS: ${{ inputs.repos }}
+        with:
+          github-token: ${{ secrets.TOKEN }}
+          # Retry transient GitHub API failures (5xx, network errors)
+          retries: 3
+          script: |
+            const { WORKFLOW, REPOS } = process.env
+            const { check_release } = await import(`${process.env.GITHUB_WORKSPACE}/merge-request/release.js`)
+            try {
+              await check_release({ github, workflow: WORKFLOW, repos: JSON.parse(REPOS) })
+            } catch (error) {
+              core.setOutput('message', error.message)
+              core.setFailed(error.message)
+            }
+      - name: Post to a Slack channel
+        if: failure()
+        uses: slackapi/slack-github-action@v1
+        with:
+          channel-id: C0598GTCLGH
+          slack-message: ":warning: No ${{ inputs.workflow }} release tonight, ${{ steps.check.outputs.message || 'the check failed' }}\nThe next nightly tries again, or rerun the nightly tests of these repositories, then the failed job\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+
+  merge-master:
+    runs-on: ubuntu-24.04
+    needs: check
+    strategy:
+      matrix:
+        repo: ${{ fromJSON(inputs.repos) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: Geode-solutions/${{ matrix.repo }}
+          token: ${{ secrets.TOKEN }}
+          fetch-depth: 0
+      - id: merge
+        run: |
+          last_master_tag=$(git describe --tags --abbrev=0 --always)
+          last_tag=$(git describe --tags $(git rev-list --tags --max-count=1))
+          echo $last_master_tag
+          echo $last_tag
+          if [ "$last_master_tag" != "$last_tag" ]; then
+            git config --global user.email "team-core@geode-solutions.com"
+            git config --global user.name "Geode-solutions robot"
+            echo "before=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+            git merge origin/next
+            git push origin master
+            echo "after=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+          fi
+      # The PRs target next, not the default branch: GitHub never closes the issues they fix
+      - if: steps.merge.outputs.after
+        uses: $/close-issues
+        continue-on-error: true
+        with:
+          repository: Geode-solutions/${{ matrix.repo }}
+          before: ${{ steps.merge.outputs.before }}
+          after: ${{ steps.merge.outputs.after }}
+          token: ${{ secrets.TOKEN }}
+
+  deploy-master:
+    runs-on: ubuntu-24.04
+    needs: merge-master
+    steps:
+      - uses: $/deploy-ecosystem
+        with:
+          version: master
+          token: ${{ secrets.TOKEN }}
+          workflow: ${{ inputs.workflow }}
+      # Not the commit that triggered the run: master may have moved since (the other version
+      # workflow commits to it too) and the push of the new versions would be rejected
+      - uses: actions/checkout@v6
+        with:
+          ref: master
+          fetch-depth: 0
+          token: ${{ secrets.TOKEN }}
+      - uses: actions/github-script@v8
+        id: update
+        with:
+          github-token: ${{ secrets.TOKEN }}
+          script: |
+            const file = '${{ inputs.workflow }}' === 'web' ? './versions_web.json' : './versions.json'
+            const data = require(file)
+            console.log(data)
+            let results = [];
+            let ecosystem = "Ecosystem updates: \n"
+            for (const info of data) {
+              const {repo, version, python} = info
+              console.log('Looking for repository:', repo);
+              const release = await github.rest.repos.getLatestRelease({
+                owner: context.repo.owner, 
+                repo
+              });
+              const new_version = release.data.tag_name.substring(1);
+              console.log(release.data.tag_name);
+              results.push({repo, python, 'version': new_version});
+              if (version !== new_version) {
+                ecosystem += `  * ${repo}: ${version} -> ${new_version}\n`
+              }
+            }
+            console.log("results",results)
+            const json = JSON.stringify(results.sort(), null, 2)
+            console.log(json);
+            const fs = require('fs')
+            fs.writeFile(file, json, (err) => {
+              if (err) throw err;
+              console.log('The file has been saved!');
+              core.setOutput('ecosystem', ecosystem)
+            })
+      - uses: stefanzweifel/git-auto-commit-action@v7
+        id: commit
+        with:
+          commit_message: Apply version changes
+      - name: Post to a Slack channel
+        if: steps.commit.outputs.changes_detected == 'true'
+        id: slack
+        uses: slackapi/slack-github-action@v1
+        with:
+          channel-id: C0598GTCLGH
+          slack-message: "${{ steps.update.outputs.ecosystem }}"
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+
+  merge-next:
+    runs-on: ubuntu-24.04
+    needs: deploy-master
+    strategy:
+      matrix:
+        repo: ${{ fromJSON(inputs.repos) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: Geode-solutions/${{ matrix.repo }}
+          token: ${{ secrets.TOKEN }}
+          fetch-depth: 0
+      - run: |
+          git checkout --track origin/next 
+          git config user.email $GITHUB_ACTOR@users.noreply.github.com
+          git config user.name $GITHUB_ACTOR
+          git merge -X theirs origin/master -m "Merge with master"
+          git push origin next
+      - uses: actions/github-script@v8
+        with:
+          github-token: ${{ secrets.TOKEN }}
+          script: |
+            github.rest.actions.createWorkflowDispatch({
+              owner: 'Geode-solutions',
+              repo: '${{ matrix.repo }}',
+              workflow_id: 'schedule.yml',
+              ref: 'master',
+              inputs: { branch: 'master' }
+            })

@@ -2,7 +2,7 @@
   {
     "repo": "OpenGeode",
     "python": "opengeode-core",
-    "version": "20.10.3"
+    "version": "20.10.4"
   },
   {
     "repo": "OpenGeode-IO",
@@ -42,7 +42,7 @@
   {
     "repo": "Geode-Conversion_private",
     "python": "geode-conversion",
-    "version": "6.13.3"
+    "version": "6.13.4"
   },
   {
     "repo": "Geode-Background_private",
@@ -52,7 +52,7 @@
   {
     "repo": "Geode-Explicit_private",
     "python": "geode-explicit",
-    "version": "8.11.0"
+    "version": "8.11.1"
   },
   {
     "repo": "Geode-Explicit_Geosciences_private",
@@ -62,7 +62,7 @@
   {
     "repo": "Geode-Implicit_private",
     "python": "geode-implicit",
-    "version": "5.11.3"
+    "version": "5.11.4"
   },
   {
     "repo": "Geode-Simplex_private",

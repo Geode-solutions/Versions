@@ -22,7 +22,8 @@ async function tests_start(github, repo) {
     repo,
     run_id: run.id,
     filter: "latest",
-    per_page: 100,
+    // GitHub answers 502 when it lists 100 jobs of a rerun of a large run
+    per_page: 30,
   });
   const job = jobs.find(({ name }) => name.endsWith("wait-ecosystem"));
   return Date.parse(job?.completed_at ?? run.run_started_at);

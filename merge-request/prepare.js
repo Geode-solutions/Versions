@@ -1,12 +1,5 @@
 import * as graphs from "../deploy-ecosystem/graph.js";
-import {
-  BASE,
-  OWNER,
-  inspect_checks,
-  inspect_pull_request,
-  is_behind,
-  wait,
-} from "./github.js";
+import { BASE, OWNER, inspect_checks, inspect_pull_request, is_behind, wait } from "./github.js";
 
 const CHECK_INTERVAL = 30;
 // Test PR must show up on a pushed commit within 10 minutes
@@ -48,7 +41,8 @@ async function run_state(github, run) {
       repo: "Versions",
       run_id: run.id,
       attempt_number,
-      per_page: 100,
+      // GitHub answers 502 when it lists 100 jobs of a rerun of a large run
+      per_page: 30,
     });
     const state = attempt_state(jobs);
     if (state) {
@@ -70,7 +64,10 @@ export async function find_queue_problem(github, workflow, branch) {
     });
     return data.workflow_runs;
   };
-  const [merges, deploys] = await Promise.all([list(MERGE_WORKFLOWS[workflow]), list("deploy.yml")]);
+  const [merges, deploys] = await Promise.all([
+    list(MERGE_WORKFLOWS[workflow]),
+    list("deploy.yml"),
+  ]);
   const title = `Deploy ecosystem (${workflow}) - ${BASE}`;
   const runs = [...merges, ...deploys.filter((run) => run.display_title === title)].toSorted(
     (a, b) => Date.parse(b.run_started_at) - Date.parse(a.run_started_at),
@@ -235,7 +232,9 @@ export async function prepare({ github, branch, workflow, repos, force = false, 
       }
       await Promise.all(
         prs.map(async (pr) => {
-          pr.problems.push(...check_problems(await inspect_current_checks(github, pr.repo, pr.sha, sleep)));
+          pr.problems.push(
+            ...check_problems(await inspect_current_checks(github, pr.repo, pr.sha, sleep)),
+          );
           pr.behind = await is_behind(github, pr.repo, branch);
           console.log(
             `${pr.repo}: PR #${pr.number}, ${pr.behind ? `behind ${BASE}` : "up to date"}, ${pr.problems.join(", ") || "ready"}`,

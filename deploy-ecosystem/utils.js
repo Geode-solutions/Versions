@@ -16,7 +16,8 @@ const list_jobs = (octokit, owner, repo, run_id) =>
     repo,
     run_id,
     filter: "latest",
-    per_page: 100,
+    // GitHub answers 502 when it lists 100 jobs of a rerun of a large run
+    per_page: 30,
   });
 
 // A job failing in "Set up job" (or before any step) is a GitHub infrastructure

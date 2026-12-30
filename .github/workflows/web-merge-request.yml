@@ -201,6 +201,7 @@ jobs:
           tarballs: ${{ steps.tarballs.outputs.tarballs }}
           pyinstallers: ${{ steps.pyinstallers.outputs.pyinstallers }}
           use_registry: false
+          license: ${{ secrets.GEODE_CI_LICENSE }}
       - name: Post to a Slack channel
         if: failure()
         uses: Geode-solutions/actions/slack/merge-request@master
@@ -262,6 +263,7 @@ jobs:
           tarballs: ${{ steps.tarballs.outputs.tarballs }}
           pyinstallers: ${{ steps.pyinstallers.outputs.pyinstallers }}
           use_registry: false
+          license: ${{ secrets.GEODE_CI_LICENSE }}
           shard_index: ${{ matrix.config.shard }}
           shard_total: ${{ matrix.config.shards }}
           email: ${{ secrets.GEODE_USER_EMAIL }}

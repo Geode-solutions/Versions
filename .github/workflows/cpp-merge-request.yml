@@ -50,7 +50,7 @@ jobs:
           file: "-ubuntu-private.tar.gz"
           token: ${{ steps.token.outputs.token }}
           branch: ${{ inputs.branch }}
-          base: next
+          base: ${{ needs.validate-PRs.outputs.base }}
           download: "false"
 
   linux-test:
@@ -84,7 +84,7 @@ jobs:
           repo: Geode-solutions/${{ matrix.repo }}
           token: ${{ steps.token.outputs.token }}
           branch: ${{ inputs.branch }}
-          base: next
+          base: ${{ needs.validate-PRs.outputs.base }}
           path: ${{ matrix.repo }}
       - name: Libraries
         id: libraries
@@ -132,7 +132,7 @@ jobs:
           file: "-win64-private.zip"
           token: ${{ steps.token.outputs.token }}
           branch: ${{ inputs.branch }}
-          base: next
+          base: ${{ needs.validate-PRs.outputs.base }}
           download: "false"
 
   windows-test:
@@ -169,7 +169,7 @@ jobs:
               repo: Geode-solutions/${{ matrix.repo }}
               token: ${{ steps.token.outputs.token }}
               branch: ${{ inputs.branch }}
-              base: next
+              base: ${{ needs.validate-PRs.outputs.base }}
               path: ${{ matrix.repo }}
       - name: Libraries
         id: libraries

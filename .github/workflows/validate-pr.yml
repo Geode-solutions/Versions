@@ -1,7 +1,7 @@
 name: Validate pull requests
 
 # First step of a merge request, once its turn comes in the queue: checks every PR of the branch,
-# merges next into the outdated ones and waits for their PR tests
+# merges their target (next, usually) into the outdated ones and waits for their PR tests
 
 on:
   workflow_call:
@@ -26,8 +26,11 @@ on:
       repos:
         value: ${{ jobs.validate-PRs.outputs.repos }}
       prs:
-        description: "JSON list of the PRs to merge: repo, number, sha"
+        description: "JSON list of the PRs to merge: repo, number, sha, base"
         value: ${{ jobs.validate-PRs.outputs.prs }}
+      base:
+        description: "Branch that all the PRs target"
+        value: ${{ jobs.validate-PRs.outputs.base }}
 
 jobs:
   validate-PRs:
@@ -38,6 +41,7 @@ jobs:
       repos: ${{ steps.check.outputs.repos }}
       repos_array: ${{ steps.check.outputs.repos_array }}
       prs: ${{ steps.check.outputs.prs }}
+      base: ${{ steps.check.outputs.base }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -68,6 +72,7 @@ jobs:
                 force: FORCE === 'true'
               })
               core.setOutput('prs', JSON.stringify(prs))
+              core.setOutput('base', prs[0].base)
             } catch (error) {
               core.setOutput('message', error.message)
               core.setFailed(error.message)

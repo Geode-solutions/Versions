@@ -4,7 +4,7 @@ import { BASE, OWNER, inspect_checks, inspect_pull_request, is_behind, wait } fr
 const CHECK_INTERVAL = 30;
 // Test PR must show up on a pushed commit within 10 minutes
 const CHECK_START_POLLS = 20;
-// next only moves during the update when something is pushed to it outside the queue
+// The base only moves during the update when something is pushed to it outside the queue
 const UPDATE_ROUNDS = 3;
 
 const MERGE_WORKFLOWS = { cpp: "cpp-merge-request.yml", web: "web-merge-request.yml" };
@@ -123,7 +123,7 @@ function throw_problems(prs) {
 
 // Waits for green PR tests on the head of the branch. Reads the head at each poll:
 // the PR tests of some repositories push a commit, which is tested in turn
-async function wait_for_checks(github, repo, branch, state, sleep) {
+async function wait_for_checks(github, repo, { branch, base, state, sleep }) {
   let polls = 0;
   let last_sha;
   while (!state.stopped) {
@@ -146,32 +146,32 @@ async function wait_for_checks(github, repo, branch, state, sleep) {
         ref: `heads/${branch}`,
       });
       if (now.object.sha === sha) {
-        throw new Error(`${repo}: ${checks.failed.join(", ")} after merging ${BASE}`);
+        throw new Error(`${repo}: ${checks.failed.join(", ")} after merging ${base}`);
       }
     }
     polls++;
     if (!checks.started && polls >= CHECK_START_POLLS) {
-      throw new Error(`${repo}: PR tests not started after merging ${BASE}`);
+      throw new Error(`${repo}: PR tests not started after merging ${base}`);
     }
   }
 }
 
-async function merge_base(github, repo, branch) {
+async function merge_base(github, repo, branch, base) {
   try {
     await github.rest.repos.merge({
       owner: OWNER,
       repo,
       base: branch,
-      head: BASE,
-      commit_message: `Merge branch '${BASE}' into ${branch}`,
+      head: base,
+      commit_message: `Merge branch '${base}' into ${branch}`,
       // A conflict (409) is final
       request: { retries: 0 },
     });
   } catch (error) {
     if (error.status === 409) {
-      throw new Error(`${repo}: conflicts with ${BASE}`);
+      throw new Error(`${repo}: conflicts with ${base}`);
     }
-    throw new Error(`${repo}: cannot merge ${BASE} into the branch, ${error.message}`);
+    throw new Error(`${repo}: cannot merge ${base} into the branch, ${error.message}`);
   }
 }
 
@@ -186,9 +186,9 @@ function all_upstreams(graph, repo, found = new Set()) {
   return found;
 }
 
-// Merges next into the outdated branches, upstream repositories first: the PR tests of a
+// Merges the base into the outdated branches, upstream repositories first: the PR tests of a
 // repository run against the branch releases of its upstream ones. Stops at the first failure
-export async function update_branches(github, graph, repos, branch, sleep = wait) {
+async function update_branches(github, graph, repos, { branch, base, sleep }) {
   const state = { stopped: false };
   const updates = {};
   const update = (repo) => {
@@ -198,9 +198,9 @@ export async function update_branches(github, graph, repos, branch, sleep = wait
       if (state.stopped) {
         return;
       }
-      console.log(`${repo}: merging ${BASE} into ${branch}`);
-      await merge_base(github, repo, branch);
-      await wait_for_checks(github, repo, branch, state, sleep);
+      console.log(`${repo}: merging ${base} into ${branch}`);
+      await merge_base(github, repo, branch, base);
+      await wait_for_checks(github, repo, { branch, base, state, sleep });
       console.log(`${repo}: up to date and tested`);
     })();
     return updates[repo];
@@ -210,6 +210,17 @@ export async function update_branches(github, graph, repos, branch, sleep = wait
   } finally {
     state.stopped = true;
   }
+}
+
+// One target for the whole branch: the repositories are tested together against it, and a part
+// merged into next would be deployed without the rest
+function common_base(prs) {
+  const [{ base }] = prs;
+  if (prs.some((pr) => pr.base !== base)) {
+    const targets = prs.map((pr) => `${pr.repo} into ${pr.base}`).join(", ");
+    throw new Error(`the pull requests have different targets: ${targets}`);
+  }
+  return base;
 }
 
 // Returns the pull requests to merge, each one pinned to its tested commit
@@ -224,6 +235,7 @@ export async function prepare({ github, branch, workflow, repos, force = false, 
     }
   }
   const updated = new Set();
+  let base;
   try {
     for (let round = 0; ; round++) {
       const prs = await inspect_all(github, repos, branch, sleep);
@@ -235,26 +247,27 @@ export async function prepare({ github, branch, workflow, repos, force = false, 
           pr.problems.push(
             ...check_problems(await inspect_current_checks(github, pr.repo, pr.sha, sleep)),
           );
-          pr.behind = await is_behind(github, pr.repo, branch);
+          pr.behind = await is_behind(github, pr.repo, branch, pr.base);
           console.log(
-            `${pr.repo}: PR #${pr.number}, ${pr.behind ? `behind ${BASE}` : "up to date"}, ${pr.problems.join(", ") || "ready"}`,
+            `${pr.repo}: PR #${pr.number}, ${pr.behind ? `behind ${base}` : "up to date"}, ${pr.problems.join(", ") || "ready"}`,
           );
         }),
       );
       throw_problems(prs);
+      base = common_base(prs);
       const behind = prs.filter((pr) => pr.behind).map((pr) => pr.repo);
       if (!behind.length) {
-        return prs.map(({ repo, number, sha }) => ({ repo, number, sha }));
+        return prs.map(({ repo, number, sha }) => ({ repo, number, sha, base }));
       }
       if (round >= UPDATE_ROUNDS) {
-        throw new Error(`${BASE} keeps moving, still behind: ${behind.join(", ")}`);
+        throw new Error(`${base} keeps moving, still behind: ${behind.join(", ")}`);
       }
       behind.forEach((repo) => updated.add(repo));
-      await update_branches(github, graphs[workflow], behind, branch, sleep);
+      await update_branches(github, graphs[workflow], behind, { branch, base, sleep });
     }
   } catch (error) {
     if (updated.size) {
-      error.message += `\n${BASE} may have been merged into the branch, pull it: ${[...updated].join(", ")}`;
+      error.message += `\n${base} may have been merged into the branch, pull it: ${[...updated].join(", ")}`;
     }
     throw error;
   }

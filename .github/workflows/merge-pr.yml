@@ -10,7 +10,7 @@ on:
         type: string
         required: true
       prs:
-        description: "JSON list of the tested PRs: repo, number, sha"
+        description: "JSON list of the tested PRs: repo, number, sha, base"
         type: string
         required: true
 

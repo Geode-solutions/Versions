@@ -15,7 +15,7 @@ function fake_pulls(repos, calls) {
       return {
         data:
           pr && !pr.merged && !pr.closed
-            ? [{ number: pr.number ?? 1, head: { ref: "feat/a" } }]
+            ? [{ number: pr.number ?? 1, head: { ref: "feat/a" }, base: { ref: pr.base ?? "next" } }]
             : [],
       };
     },
@@ -48,22 +48,26 @@ function fake_pulls(repos, calls) {
 
 function fake_repos(repos, calls) {
   return {
-    getBranchProtection: async ({ repo }) => {
+    getBranchProtection: async ({ repo, branch }) => {
+      calls.push(`protection ${repo} ${branch}`);
       if (!repos[repo].protection) {
         throw http_error(404);
       }
       return { data: repos[repo].protection };
     },
-    compareCommitsWithBasehead: async ({ repo }) => ({
-      data: { files: (repos[repo].behind_files ?? []).map((filename) => ({ filename })) },
-    }),
-    merge: async ({ repo }) => {
-      calls.push(`update ${repo}`);
+    compareCommitsWithBasehead: async ({ repo, basehead }) => {
+      calls.push(`compare ${repo} ${basehead}`);
+      return {
+        data: { files: (repos[repo].behind_files ?? []).map((filename) => ({ filename })) },
+      };
+    },
+    merge: async ({ repo, head }) => {
+      calls.push(head === "next" ? `update ${repo}` : `update ${repo} from ${head}`);
       const pr = repos[repo];
       if (pr.update_error) {
         throw http_error(pr.update_error);
       }
-      pr.sha = `${pr.sha}+next`;
+      pr.sha = `${pr.sha}+${head}`;
       pr.behind_files = [];
       pr.checks = pr.checks_after ?? pr.checks;
     },

@@ -29,7 +29,7 @@ on:
         description: "JSON list of the PRs to merge: repo, number, sha, base"
         value: ${{ jobs.validate-PRs.outputs.prs }}
       base:
-        description: "Branch that all the PRs target. Only next is deployed"
+        description: "Branch that all the PRs target"
         value: ${{ jobs.validate-PRs.outputs.base }}
 
 jobs:

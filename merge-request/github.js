@@ -1,7 +1,7 @@
 // State of the pull requests of a branch, shared by the validation and the merge
 
 export const OWNER = "Geode-solutions";
-// Target of the pull requests that are deployed. They may target any other branch except RELEASED
+// Branch that is deployed. The pull requests may target any branch except RELEASED
 export const BASE = "next";
 // Only the nightly release merges into it
 const RELEASED = "master";

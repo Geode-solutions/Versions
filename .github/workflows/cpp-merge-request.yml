@@ -243,14 +243,12 @@ jobs:
       branch: ${{ inputs.branch }}
       repos: ${{ needs.validate-PRs.outputs.repos }}
       prs: ${{ needs.validate-PRs.outputs.prs }}
-      base: ${{ needs.validate-PRs.outputs.base }}
     secrets: inherit
 
   # In this run, not dispatched: deploy.yml would wait for the queue that this run holds
   deploy:
     runs-on: ubuntu-24.04
     needs: [validate-PRs, merge-PRs]
-    if: needs.validate-PRs.outputs.base == 'next'
     timeout-minutes: 180
     steps:
       - uses: $/deploy-ecosystem

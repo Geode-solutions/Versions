@@ -266,27 +266,6 @@ test("a merge that changed nothing does not stop the queue", async () => {
   );
 });
 
-test("a merge outside next has nothing to deploy and does not decide", async () => {
-  const runs = { "cpp-merge-request.yml": [merge_run(2, 12), merge_run(1, 10)] };
-  const jobs = {
-    1: merge_jobs("success", "success"),
-    2: merge_jobs("success", "skipped", [
-      step("Merge", "success"),
-      step("Nothing to deploy", "success"),
-    ]),
-  };
-  assert.equal(await queue_problem(runs, jobs), undefined);
-  // It does not hide an older failed deploy of next either
-  jobs[1] = merge_jobs("success", "failure");
-  assert.match(await queue_problem(runs, jobs), /last deploy failed[^]*url1$/);
-  // Skipped for another reason, such as a cancelled run: next is merged but not deployed
-  jobs[2] = merge_jobs("success", "skipped", [
-    step("Merge", "success"),
-    step("Nothing to deploy", "skipped"),
-  ]);
-  assert.match(await queue_problem(runs, jobs), /last deploy failed[^]*url2$/);
-});
-
 test("the rerun of a failed deploy counts once it is finished", async () => {
   const jobs = {
     "1/1": merge_jobs("success", "failure"),

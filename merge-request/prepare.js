@@ -13,19 +13,15 @@ const was_started = (step) =>
   step && !["queued", "pending"].includes(step.status) && step.conclusion !== "skipped";
 
 // What an attempt of a run left behind: "deployed", "not deployed", "partially merged",
-// or undefined when it changed nothing on next. The step names are the ones of merge-pr.yml
+// or undefined when it changed nothing. The step names are the ones of merge-pr.yml
 function attempt_state(jobs) {
   const deploy_state = (job) => (job?.conclusion === "success" ? "deployed" : "not deployed");
   const merge = jobs.find((job) => job.name.startsWith("merge-PRs"));
   if (merge) {
-    const find_step = (name) => merge.steps?.find((step) => step.name === name);
-    // Merged into another branch than next
-    if (was_started(find_step("Nothing to deploy"))) {
-      return undefined;
-    }
     if (merge.conclusion === "success") {
       return deploy_state(jobs.find((job) => job.name === "deploy"));
     }
+    const find_step = (name) => merge.steps?.find((step) => step.name === name);
     // Partial unless known otherwise, e.g. when the job is cancelled during the merges
     return was_started(find_step("Merge")) && !was_started(find_step("Nothing merged"))
       ? "partially merged"

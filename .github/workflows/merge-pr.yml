@@ -13,10 +13,6 @@ on:
         description: "JSON list of the tested PRs: repo, number, sha, base"
         type: string
         required: true
-      base:
-        description: "Branch that all the PRs target"
-        type: string
-        required: true
 
 jobs:
   merge-PRs:
@@ -26,8 +22,8 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      # The validation of the next merge requests reads the result of "Merge", "Nothing merged"
-      # and "Nothing to deploy", to know if this one stops the queue: rename them in merge-request/prepare.js too
+      # The validation of the next merge requests reads the result of "Merge" and "Nothing merged",
+      # to know if this one stops the queue: rename them in merge-request/prepare.js too
       - name: Merge
         uses: actions/github-script@v8
         id: merge
@@ -59,17 +55,6 @@ jobs:
       - name: Nothing merged
         if: ${{ !cancelled() && steps.merge.outputs.nothing_merged == 'true' }}
         run: echo "The queue goes on"
-      # Only next is deployed
-      - name: Nothing to deploy
-        if: inputs.base != 'next'
-        # A Slack error must not count as a failed merge, which stops the queue
-        continue-on-error: true
-        uses: slackapi/slack-github-action@v1
-        with:
-          channel-id: C0598GTCLGH
-          slack-message: ":tada: ${{ inputs.branch }}: merge request merged into ${{ inputs.base }}, nothing to deploy"
-        env:
-          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
       - name: Post to a Slack channel
         if: failure() || cancelled()
         uses: slackapi/slack-github-action@v1

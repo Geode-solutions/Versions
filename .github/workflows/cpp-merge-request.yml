@@ -50,7 +50,7 @@ jobs:
           file: "-ubuntu-private.tar.gz"
           token: ${{ steps.token.outputs.token }}
           branch: ${{ inputs.branch }}
-          base: next
+          base: ${{ needs.validate-PRs.outputs.base }}
           download: "false"
 
   linux-test:
@@ -84,7 +84,7 @@ jobs:
           repo: Geode-solutions/${{ matrix.repo }}
           token: ${{ steps.token.outputs.token }}
           branch: ${{ inputs.branch }}
-          base: next
+          base: ${{ needs.validate-PRs.outputs.base }}
           path: ${{ matrix.repo }}
       - name: Libraries
         id: libraries
@@ -132,7 +132,7 @@ jobs:
           file: "-win64-private.zip"
           token: ${{ steps.token.outputs.token }}
           branch: ${{ inputs.branch }}
-          base: next
+          base: ${{ needs.validate-PRs.outputs.base }}
           download: "false"
 
   windows-test:
@@ -169,7 +169,7 @@ jobs:
               repo: Geode-solutions/${{ matrix.repo }}
               token: ${{ steps.token.outputs.token }}
               branch: ${{ inputs.branch }}
-              base: next
+              base: ${{ needs.validate-PRs.outputs.base }}
               path: ${{ matrix.repo }}
       - name: Libraries
         id: libraries
@@ -243,12 +243,14 @@ jobs:
       branch: ${{ inputs.branch }}
       repos: ${{ needs.validate-PRs.outputs.repos }}
       prs: ${{ needs.validate-PRs.outputs.prs }}
+      base: ${{ needs.validate-PRs.outputs.base }}
     secrets: inherit
 
   # In this run, not dispatched: deploy.yml would wait for the queue that this run holds
   deploy:
     runs-on: ubuntu-24.04
     needs: [validate-PRs, merge-PRs]
+    if: needs.validate-PRs.outputs.base == 'next'
     timeout-minutes: 180
     steps:
       - uses: $/deploy-ecosystem

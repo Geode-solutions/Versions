@@ -13,8 +13,8 @@ test("pins every pull request that is ready", async () => {
     repos: { OpenGeode: { number: 3, sha: "a" }, "OpenGeode-IO": { number: 4, sha: "b" } },
   });
   assert.deepEqual(await run(github), [
-    { repo: "OpenGeode", number: 3, sha: "a" },
-    { repo: "OpenGeode-IO", number: 4, sha: "b" },
+    { repo: "OpenGeode", number: 3, sha: "a", base: "next" },
+    { repo: "OpenGeode-IO", number: 4, sha: "b", base: "next" },
   ]);
   assert.ok(!github.calls.some((call) => call.startsWith("update")));
 });
@@ -34,7 +34,7 @@ test("reports every problem at once", async () => {
   await assert.rejects(run(github), (error) => {
     for (const line of [
       "OpenGeode: still a draft",
-      "OpenGeode: targets master instead of next",
+      "OpenGeode: targets master",
       "OpenGeode-IO: not approved",
       "OpenGeode-IO: conflicts with next",
       'Geode-Common_private: "Test PR" failure',
@@ -44,6 +44,39 @@ test("reports every problem at once", async () => {
     }
     return true;
   });
+});
+
+test("a branch other than next is updated from its own target", async () => {
+  const github = fake_github({
+    repos: { OpenGeode: { number: 3, sha: "a", base: "feat/big", behind_files: ["x.cpp"] } },
+  });
+  assert.deepEqual(await run(github), [
+    { repo: "OpenGeode", number: 3, sha: "a+feat/big", base: "feat/big" },
+  ]);
+  assert.ok(github.calls.includes("update OpenGeode from feat/big"));
+  assert.ok(github.calls.includes("compare OpenGeode feat/a...feat/big"));
+  assert.ok(github.calls.includes("protection OpenGeode feat/big"));
+  assert.ok(!github.calls.some((call) => call.endsWith("next")));
+});
+
+test("a conflict with a target other than next names it", async () => {
+  const github = fake_github({
+    repos: {
+      OpenGeode: { sha: "a", base: "feat/big", behind_files: ["x.cpp"], update_error: 409 },
+    },
+  });
+  await assert.rejects(run(github), /OpenGeode: conflicts with feat\/big/);
+});
+
+test("pull requests with different targets are refused", async () => {
+  const github = fake_github({
+    repos: { OpenGeode: { sha: "a" }, "OpenGeode-IO": { sha: "b", base: "feat/big" } },
+  });
+  await assert.rejects(
+    run(github),
+    /different targets: OpenGeode into next, OpenGeode-IO into feat\/big/,
+  );
+  assert.ok(!github.calls.some((call) => call.startsWith("update")));
 });
 
 test("a lock that administrators go through is not a problem", async () => {
@@ -231,6 +264,27 @@ test("a merge that changed nothing does not stop the queue", async () => {
     await queue_problem(runs, { 1: merge_jobs("cancelled", "skipped", never_started) }),
     undefined,
   );
+});
+
+test("a merge outside next has nothing to deploy and does not decide", async () => {
+  const runs = { "cpp-merge-request.yml": [merge_run(2, 12), merge_run(1, 10)] };
+  const jobs = {
+    1: merge_jobs("success", "success"),
+    2: merge_jobs("success", "skipped", [
+      step("Merge", "success"),
+      step("Nothing to deploy", "success"),
+    ]),
+  };
+  assert.equal(await queue_problem(runs, jobs), undefined);
+  // It does not hide an older failed deploy of next either
+  jobs[1] = merge_jobs("success", "failure");
+  assert.match(await queue_problem(runs, jobs), /last deploy failed[^]*url1$/);
+  // Skipped for another reason, such as a cancelled run: next is merged but not deployed
+  jobs[2] = merge_jobs("success", "skipped", [
+    step("Merge", "success"),
+    step("Nothing to deploy", "skipped"),
+  ]);
+  assert.match(await queue_problem(runs, jobs), /last deploy failed[^]*url2$/);
 });
 
 test("the rerun of a failed deploy counts once it is finished", async () => {

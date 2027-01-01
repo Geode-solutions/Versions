@@ -1,4 +1,4 @@
-import { BASE, OWNER, inspect_pull_request, is_behind, wait } from "./github.js";
+import { OWNER, inspect_pull_request, is_behind, wait } from "./github.js";
 
 // The job may be rerun after a partial merge: the PRs merged by the previous attempt are done
 async function is_merged(github, { repo, number, sha }) {
@@ -23,10 +23,12 @@ async function preflight(github, branch, repos, prs, done, sleep) {
         return [`${repo}: PR closed or merged during the check`];
       }
       const lines = pr.problems.map((problem) => `${repo}: ${problem}`);
-      if (pr.number !== pin.number || pr.sha !== pin.sha) {
+      if (pr.base !== pin.base) {
+        lines.push(`${repo}: target changed from ${pin.base} to ${pr.base} during the check`);
+      } else if (pr.number !== pin.number || pr.sha !== pin.sha) {
         lines.push(`${repo}: new commits during the check, not tested`);
-      } else if (await is_behind(github, repo, branch)) {
-        lines.push(`${repo}: ${BASE} moved during the check`);
+      } else if (await is_behind(github, repo, branch, pin.base)) {
+        lines.push(`${repo}: ${pin.base} moved during the check`);
       }
       return lines;
     }),

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { merge } from "../merge.js";
 import { fake_github, no_sleep } from "./fake-github.js";
 
-const pin = (repo, sha) => ({ repo, number: 1, sha });
+const pin = (repo, sha, base = "next") => ({ repo, number: 1, sha, base });
 const run = (github, prs, warnings = []) =>
   merge({
     github,
@@ -27,6 +27,7 @@ const BLOCKERS = {
   "a push during the check": [{ sha: "c" }, /Vease: new commits during the check/],
   "a conflict": [{ sha: "b", mergeable: false }, /Vease: conflicts with next/],
   "next moving": [{ sha: "b", behind_files: ["x.ts"] }, /Vease: next moved during the check/],
+  "a new target": [{ sha: "b", base: "feat/big" }, /Vease: target changed from next to feat\/big/],
   "a closed PR": [{ sha: "b", closed: true }, /Vease: PR closed or merged/],
 };
 
@@ -55,6 +56,13 @@ test("a video committed during the check does not prevent the merge", async () =
   });
   await run(github, [pin("Vease", "b")]);
   assert.equal(merges(github).length, 1);
+});
+
+test("merges into a target other than next", async () => {
+  const github = fake_github({ repos: { Vease: { sha: "b", base: "feat/big" } } });
+  await run(github, [pin("Vease", "b", "feat/big")]);
+  assert.deepEqual(merges(github), ["merge Vease b"]);
+  assert.ok(github.calls.includes("compare Vease feat/a...feat/big"));
 });
 
 test("names what is merged when GitHub refuses one merge", async () => {
